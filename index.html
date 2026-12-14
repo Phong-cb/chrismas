@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Dancing+Script:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/style.css?v=6" />
+  <link rel="stylesheet" href="css/style.css?v=9" />
 </head>
 <body>
   <!-- =====================================================================
@@ -188,6 +188,7 @@
           <div class="stage-gift-body">
             <span class="gift-ribbon-v"></span>
             <span class="gift-ribbon-h"></span>
+            <span class="stage-gift-charm" id="stageGiftCharm" aria-hidden="true">⛄</span>
           </div>
 
           <!-- Bước 4: Hình phong bì thuần nhô lên từ hộp quà -->
@@ -247,7 +248,7 @@
       <!-- Bước 5: Lá thư phóng to nền trắng (giấy kẻ ngang, ảnh tự do vị trí/kích thước, nhạc riêng) -->
       <article class="letter-detail-card letter-paper-card is-ruled-paper hidden" id="letterDetailCard" aria-live="polite">
         <div class="letter-stickers-bar" id="letterStickersTop" aria-hidden="true"></div>
-        <div class="letter-holly-corner" aria-hidden="true">🎄</div>
+        <div class="letter-holly-corner" id="letterCornerCharm" aria-hidden="true">⛄</div>
 
         <div class="letter-paper-surface" id="letterPaperSurface">
           <div class="letter-header">
@@ -366,7 +367,7 @@
           <!-- BƯỚC 1 / 3: GIẤY TRẮNG DÒNG KẺ SOẠN LỜI CHÚC -->
           <div class="composer-step" id="composerStep1">
             <div class="ruled-paper-composer">
-              <div class="paper-corner-decor" aria-hidden="true">🎄</div>
+              <div class="paper-corner-decor" id="step1CornerCharm" aria-hidden="true">⛄</div>
 
               <div class="paper-top-meta">
                 <div class="paper-to-row">
@@ -374,12 +375,17 @@
                   <input type="text" id="giftRecipient" class="paper-inline-input" maxlength="40" placeholder="Tên người nhận..." required />
                   <span class="paper-comma">,</span>
                 </div>
-                <select id="giftColor" class="paper-box-select" aria-label="Màu hộp quà">
-                  <option value="crimson">🎁 Hộp Đỏ</option>
-                  <option value="emerald">🎁 Hộp Xanh Lá</option>
-                  <option value="gold">🎁 Hộp Vàng</option>
-                  <option value="royal">🎁 Hộp Xanh Đêm</option>
-                  <option value="berry">🎁 Hộp Hồng Mận</option>
+                <select id="giftColor" class="paper-box-select" aria-label="Mẫu hộp quà">
+                  <option value="crimson">🎁 Đỏ Nhung & Nơ Vàng</option>
+                  <option value="emerald">🎁 Xanh Thông & Nơ Kem</option>
+                  <option value="gold">🎁 Vàng Ánh Nến & Nơ Đỏ</option>
+                  <option value="royal">🎁 Xanh Đêm Sao & Nơ Vàng</option>
+                  <option value="berry">🎁 Hồng Mận & Nơ Kem</option>
+                  <option value="candy-stripe">🍬 Sọc Kẹo Bạc Hà</option>
+                  <option value="snow-mint">❄️ Tuyết Băng Chấm Bi</option>
+                  <option value="velvet-plum">🔮 Tím Mận Hoàng Gia</option>
+                  <option value="ginger-craft">🍪 Kraft Ấm & Nơ Đỏ</option>
+                  <option value="midnight-star">✨ Đêm Sao Vàng</option>
                 </select>
               </div>
 
@@ -389,13 +395,26 @@
 
               <div class="paper-inspiration-row">
                 <span>Chưa biết viết gì?</span>
-                <button type="button" id="inspireWishBtn" class="paper-link-btn">Tìm cảm hứng</button>
+                <button type="button" id="inspireWishBtn" class="paper-link-btn">Tìm cảm hứng (16+ mẫu câu)</button>
+                <button type="button" id="randomWishBtn" class="paper-link-btn">🎲 Gợi ý nhanh</button>
+              </div>
+
+              <!-- Bảng chọn mẫu câu chúc Giáng sinh theo chủ đề -->
+              <div class="inspiration-drawer hidden" id="inspirationDrawer">
+                <div class="inspiration-tabs" id="inspirationTabs">
+                  <button type="button" class="insp-tab is-active" data-cat="all">Tất cả</button>
+                  <button type="button" class="insp-tab" data-cat="friend">Bạn bè</button>
+                  <button type="button" class="insp-tab" data-cat="love">Người thương</button>
+                  <button type="button" class="insp-tab" data-cat="family">Gia đình</button>
+                  <button type="button" class="insp-tab" data-cat="cute">Dễ thương</button>
+                </div>
+                <ul class="inspiration-list" id="inspirationList"></ul>
               </div>
 
               <div class="paper-quick-media-row">
                 <button type="button" id="jumpToStep2Btn" class="paper-chip-action">
-                  <span aria-hidden="true">🖼️</span>
-                  <span>Thêm & chỉnh ảnh (<span id="step1PhotoCount">0</span>)</span>
+                  <span aria-hidden="true">⛄</span>
+                  <span>Hộp quà, đồ trang trí & ảnh (<span id="step1PhotoCount">0</span>)</span>
                 </button>
                 <button type="button" id="jumpToStep3Btn" class="paper-chip-action">
                   <span aria-hidden="true">🎙️</span>
@@ -422,14 +441,37 @@
               <div class="composer-step-actions">
                 <button type="button" id="resetGiftFormBtn" class="btn-text hidden">Hủy sửa</button>
                 <button type="button" id="toStep2Btn" class="btn-festive-red">
-                  Tiếp tục: Ảnh & Trang trí &rarr;
+                  Tiếp tục: Hộp quà & Trang trí &rarr;
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- BƯỚC 2 / 3: TẢI ẢNH, KÉO THẢ VỊ TRÍ & KÍCH THƯỚC TỰ DO + TRANG TRÍ -->
+          <!-- BƯỚC 2 / 3: MẪU HỘP QUÀ, ĐỒ TRANG TRÍ & KÉO THẢ ẢNH / CHARM LÊN THƯ -->
           <div class="composer-step hidden" id="composerStep2">
+            <!-- Khu vực chọn Đồ trang trí & Mẫu hộp quà giống ảnh tham khảo -->
+            <div class="ornament-showcase-card">
+              <div class="ornament-preview-hero">
+                <div class="ornament-hero-icon" id="selectedCharmPreviewIcon">⛄</div>
+                <p class="ornament-hero-name" id="selectedCharmPreviewName">Người tuyết</p>
+                <div class="ornament-hero-actions">
+                  <button type="button" id="dropCharmToLetterBtn" class="btn-secondary btn-compact">
+                    + Đặt món này lên tờ thư (kéo thả tự do)
+                  </button>
+                </div>
+              </div>
+
+              <div class="ornament-strip-wrap">
+                <span class="strip-caption">Đồ trang trí gắn hộp quà & góc lá thư</span>
+                <div class="ornament-strip" id="ornamentCharmStrip" role="radiogroup" aria-label="Chọn đồ trang trí"></div>
+              </div>
+
+              <div class="ornament-strip-wrap">
+                <span class="strip-caption">Chọn mẫu hộp quà (10 kiểu)</span>
+                <div class="gift-style-strip" id="giftStyleStrip" role="radiogroup" aria-label="Chọn mẫu hộp quà"></div>
+              </div>
+            </div>
+
             <div class="step2-toolbar glass-panel">
               <div class="upload-combo-row">
                 <label for="giftImageFileInput" class="btn-upload-pill">
@@ -476,19 +518,23 @@
                 <button type="button" class="sticker-chip" data-sticker="🔔">🔔 Chuông</button>
                 <button type="button" class="sticker-chip" data-sticker="🦌">🦌 Tuần lộc</button>
                 <button type="button" class="sticker-chip" data-sticker="🕯️">🕯️ Ánh nến</button>
+                <button type="button" class="sticker-chip" data-sticker="⛄">⛄ Người tuyết</button>
+                <button type="button" class="sticker-chip" data-sticker="🍪">🍪 Bánh gừng</button>
+                <button type="button" class="sticker-chip" data-sticker="🧦">🧦 Tất Noel</button>
                 <button type="button" class="sticker-chip" data-sticker="✨">✨ Lấp lánh</button>
               </div>
-              <p class="field-note" id="giftImageStatus">Mẹo: Kéo ảnh để đổi vị trí tự do trên lá thư, kéo góc ↘ để chỉnh kích thước ảnh.</p>
+              <p class="field-note" id="giftImageStatus">Mẹo: Kéo ảnh hoặc đồ trang trí để đổi vị trí tự do trên lá thư, kéo góc ↘ để chỉnh kích thước.</p>
             </div>
 
-            <!-- Bảng thiết kế lá thư nền trắng trực quan (kéo thả vị trí & kích thước ảnh tự do) -->
+            <!-- Bảng thiết kế lá thư nền trắng trực quan (kéo thả vị trí & kích thước ảnh/trang trí tự do) -->
             <div class="interactive-paper-stage letter-paper-card is-ruled-paper" id="interactivePaperStage" data-theme="classic" data-font="sans" data-align="left">
               <div class="letter-stickers-bar" id="previewStickers"></div>
+              <div class="letter-holly-corner" id="previewCornerCharm" aria-hidden="true">⛄</div>
               <p class="preview-mini-to">Gửi <strong class="letter-accent-red" id="previewRecipient">Người nhận</strong>,</p>
               <h4 class="preview-mini-title" id="previewTitle">Tiêu đề lá thư của bạn</h4>
               <p class="preview-mini-body" id="previewMessage">Nội dung lời chúc sẽ hiện tại đây...</p>
 
-              <!-- Vùng ảnh tự do nằm trực tiếp trên lá thư -->
+              <!-- Vùng ảnh & đồ trang trí tự do nằm trực tiếp trên lá thư -->
               <div class="free-photos-layer" id="freePhotosEditorLayer"></div>
 
               <p class="preview-mini-from">Từ, <strong class="letter-accent-red" id="previewSender">Tên của bạn</strong></p>
@@ -581,8 +627,11 @@
 
       <div class="builder-scroll">
         <section class="builder-section">
+          <div id="shareModeBadge" class="share-status-pill">
+            ☁️ Đang đồng bộ cây thông lên máy chủ...
+          </div>
           <p class="empty-note">
-            Người nhận mở link này sẽ thấy đúng cây thông và các hộp quà của bạn (không thấy nút chỉnh sửa của chủ cây).
+            Bất kỳ ai mở đường link dưới đây trên điện thoại hay máy tính khác đều xem được đầy đủ cây thông, ảnh, nhạc và video (không thấy nút chỉnh sửa của chủ cây).
           </p>
           <div id="shareWarningBox" class="warning-box hidden" role="alert"></div>
           <div class="share-url-row">
@@ -590,14 +639,33 @@
             <button type="button" id="copyShareBtn" class="btn-festive-red">Sao chép link</button>
           </div>
           <p class="field-note" id="shareFeedback"></p>
+
+          <!-- Gợi ý link LAN nếu đang mở từ localhost/127.0.0.1 -->
+          <div id="lanShareBlock" class="extra-share-box hidden">
+            <label for="lanShareUrlOutput">📱 Link mở trên điện thoại / máy khác cùng Wi-Fi:</label>
+            <div class="share-url-row">
+              <input type="text" id="lanShareUrlOutput" readonly />
+              <button type="button" id="copyLanShareBtn" class="btn-secondary">Sao chép link Wi-Fi</button>
+            </div>
+          </div>
+
+          <!-- Link quản lý dành riêng cho chủ cây nếu muốn sửa từ máy khác -->
+          <details id="ownerEditLinkDetails" class="owner-link-details hidden">
+            <summary>🔑 Link quản lý dành riêng cho chủ cây (mở để sửa từ thiết bị khác)</summary>
+            <p class="empty-note">Chỉ giữ cho riêng bạn — không gửi link này cho khách xem quà.</p>
+            <div class="share-url-row">
+              <input type="text" id="ownerEditUrlOutput" readonly />
+              <button type="button" id="copyOwnerEditBtn" class="btn-ghost btn-compact">Sao chép</button>
+            </div>
+          </details>
         </section>
       </div>
     </div>
   </div>
 
-  <script src="js/snow.js?v=7" defer></script>
-  <script src="js/audio.js?v=7" defer></script>
-  <script src="js/storage.js?v=7" defer></script>
-  <script src="js/app.js?v=7" defer></script>
+  <script src="js/snow.js?v=9" defer></script>
+  <script src="js/audio.js?v=9" defer></script>
+  <script src="js/storage.js?v=9" defer></script>
+  <script src="js/app.js?v=9" defer></script>
 </body>
 </html>

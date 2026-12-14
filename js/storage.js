@@ -1,15 +1,17 @@
 /**
  * =========================================================================
- * LƯU TRỮ, QUYỀN CHỦ CÂY THÔNG, MÃ HÓA URL & BẢN NHÁP LOCALSTORAGE
+ * LƯU TRỮ ĐA THIẾT BỊ (REST API + SQLITE) & DỰ PHÒNG OFFLINE
  * =========================================================================
  */
 (function () {
   "use strict";
 
-  const DRAFT_KEY = "xmas_tree_draft_v3";
+  const DRAFT_KEY = "xmas_tree_draft_v4";
+  const TOKENS_KEY = "xmas_tree_tokens_v4";
   const OWNED_TREES_KEY = "xmas_owned_trees_v3";
-  const LOCAL_TREES_KEY = "xmas_local_trees_v3";
   const SAFE_URL_LIMIT = 14000;
+
+  let serverAvailableCache = null;
 
   function generateTreeId() {
     return `tree_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -25,6 +27,8 @@
         {
           id: "gift_minh",
           recipient: "Minh",
+          senderName: "Ngôi Nhà Mùa Đông",
+          hideSender: false,
           color: "crimson",
           title: "Chúc Minh một mùa Giáng sinh rực rỡ!",
           message:
@@ -33,13 +37,15 @@
           font: "serif",
           align: "left",
           stickers: ["🎄", "⭐"],
-          images: [],
+          photoItems: [],
           video: "",
           audio: ""
         },
         {
           id: "gift_lan",
           recipient: "Lan",
+          senderName: "Ngôi Nhà Mùa Đông",
+          hideSender: false,
           color: "emerald",
           title: "Gửi Lan chút hơi ấm giữa đêm tuyết",
           message:
@@ -48,13 +54,15 @@
           font: "sans",
           align: "left",
           stickers: ["❄️", "🕯️"],
-          images: [],
+          photoItems: [],
           video: "",
           audio: "preset:silent"
         },
         {
           id: "gift_phong",
           recipient: "Phong",
+          senderName: "Ngôi Nhà Mùa Đông",
+          hideSender: false,
           color: "gold",
           title: "Hộp quà may mắn dành cho Phong",
           message:
@@ -63,7 +71,7 @@
           font: "sans",
           align: "left",
           stickers: ["🎁", "✨"],
-          images: [],
+          photoItems: [],
           video: "",
           audio: ""
         }
@@ -71,23 +79,33 @@
     };
   }
 
+  const VALID_GIFT_COLORS = [
+    "crimson", "emerald", "gold", "royal", "berry",
+    "candy-stripe", "snow-mint", "velvet-plum", "ginger-craft", "midnight-star"
+  ];
+
   function sanitizeGift(g, idx) {
-    // Tương thích ngược nếu dữ liệu cũ dùng `images` hoặc `image`
     let photoItems = [];
     if (Array.isArray(g.photoItems)) {
       photoItems = g.photoItems
-        .filter((p) => p && typeof p === "object" && String(p.src || "").trim())
-        .map((p, pIdx) => ({
-          src: String(p.src).trim(),
-          x: Math.min(82, Math.max(0, Number(p.x ?? (6 + (pIdx * 24) % 58)))),
-          y: Math.min(82, Math.max(0, Number(p.y ?? (6 + (pIdx * 16) % 52)))),
-          w: Math.min(92, Math.max(18, Number(p.w ?? 38)))
-        }));
+        .filter((p) => p && typeof p === "object" && (String(p.src || "").trim() || (p.kind === "decor" && p.icon)))
+        .map((p, pIdx) => {
+          const basePos = {
+            x: Math.min(86, Math.max(0, Number(p.x ?? (6 + (pIdx * 24) % 58)))),
+            y: Math.min(120, Math.max(0, Number(p.y ?? (6 + (pIdx * 16) % 52)))),
+            w: Math.min(92, Math.max(12, Number(p.w ?? (p.kind === "decor" ? 18 : 38))))
+          };
+          if (p.kind === "decor") {
+            return { kind: "decor", icon: String(p.icon).slice(0, 8), ...basePos };
+          }
+          return { kind: "image", src: String(p.src).trim(), ...basePos };
+        });
     } else {
       const legacyImgs = Array.isArray(g.images)
         ? g.images.map((s) => String(s || "").trim()).filter(Boolean)
         : (g.image && String(g.image).trim() ? [String(g.image).trim()] : []);
       photoItems = legacyImgs.map((src, pIdx) => ({
+        kind: "image",
         src,
         x: 6 + ((pIdx * 34) % 58),
         y: 8 + Math.floor(pIdx / 2) * 38,
@@ -96,7 +114,7 @@
     }
 
     const stickers = Array.isArray(g.stickers)
-      ? g.stickers.map((s) => String(s)).slice(0, 10)
+      ? g.stickers.map((s) => String(s)).slice(0, 12)
       : [];
 
     return {
@@ -104,7 +122,8 @@
       recipient: String(g.recipient || "Bạn thân mến").slice(0, 60),
       senderName: String(g.senderName || "").slice(0, 60),
       hideSender: Boolean(g.hideSender),
-      color: ["crimson", "emerald", "gold", "royal", "berry"].includes(g.color) ? g.color : "crimson",
+      color: VALID_GIFT_COLORS.includes(g.color) ? g.color : "crimson",
+      charm: String(g.charm || "⛄").slice(0, 8),
       title: String(g.title || "Lời chúc Giáng sinh").slice(0, 120),
       message: String(g.message || "").slice(0, 1500),
       theme: ["classic", "festive-red", "pine-gold", "snow-frost"].includes(g.theme) ? g.theme : "classic",
@@ -136,7 +155,33 @@
     };
   }
 
-  // Quản lý danh sách treeId thuộc quyền sở hữu của người dùng hiện tại
+  // =========================================================================
+  // QUẢN LÝ TOKEN CHỦ CÂY THÔNG
+  // =========================================================================
+  function getTokenMap() {
+    try {
+      const raw = window.localStorage.getItem(TOKENS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveOwnerToken(treeId, token) {
+    if (!treeId || !token) return;
+    try {
+      const map = getTokenMap();
+      map[treeId] = token;
+      window.localStorage.setItem(TOKENS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function getOwnerToken(treeId) {
+    if (!treeId) return "";
+    return getTokenMap()[treeId] || "";
+  }
+
   function getOwnedTreeIds() {
     try {
       const raw = window.localStorage.getItem(OWNED_TREES_KEY);
@@ -155,16 +200,111 @@
         list.push(treeId);
         window.localStorage.setItem(OWNED_TREES_KEY, JSON.stringify(list));
       }
-    } catch (_) {
-      // Bỏ qua nếu private mode chặn storage
-    }
+    } catch (_) {}
   }
 
   function isTreeOwned(treeId) {
     if (!treeId || treeId === "tree_demo_default") return false;
-    return getOwnedTreeIds().includes(treeId);
+    return Boolean(getOwnerToken(treeId)) || getOwnedTreeIds().includes(treeId);
   }
 
+  // =========================================================================
+  // GIAO TIẾP API MÁY CHỦ (/api/trees, /api/media, /api/server-info)
+  // =========================================================================
+  function isHttpOrigin() {
+    return window.location.protocol === "http:" || window.location.protocol === "https:";
+  }
+
+  async function fetchServerInfo() {
+    if (!isHttpOrigin()) return null;
+    try {
+      const res = await fetch("/api/server-info", { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      serverAvailableCache = Boolean(data?.ok);
+      return data;
+    } catch (_) {
+      serverAvailableCache = false;
+      return null;
+    }
+  }
+
+  async function createServerTree(tree) {
+    if (!isHttpOrigin()) return null;
+    try {
+      const res = await fetch("/api/trees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tree: sanitizeTree(tree) })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.id && data?.ownerToken) {
+        serverAvailableCache = true;
+        saveOwnerToken(data.id, data.ownerToken);
+        markTreeAsOwned(data.id);
+        return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function syncServerTree(tree) {
+    if (!isHttpOrigin() || !tree || tree.treeId === "tree_demo_default") return null;
+
+    const token = getOwnerToken(tree.treeId);
+    if (!token) {
+      // Nếu là cây tạo từ bản cũ chưa có trên server, tự đẩy lên server ngay
+      const created = await createServerTree(tree);
+      return created ? created.tree : null;
+    }
+
+    try {
+      const res = await fetch(`/api/trees/${encodeURIComponent(tree.treeId)}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Owner-Token": token
+        },
+        body: JSON.stringify({ tree: sanitizeTree(tree) })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.tree ? sanitizeTree(data.tree) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function uploadMediaFile(file, kind = "image") {
+    // 1. Ưu tiên upload trực tiếp lên máy chủ (/api/media) để mọi thiết bị đều truy cập được
+    if (isHttpOrigin()) {
+      try {
+        const res = await fetch("/api/media", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+            "X-Filename": encodeURIComponent(file.name || `${kind}.bin`)
+          },
+          body: file
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.url) return data.url;
+        }
+      } catch (_) {}
+    }
+
+    // 2. Dự phòng offline nếu chạy file://
+    if (kind === "image") {
+      return compressImageFile(file);
+    }
+    return readFileAsDataUrl(file);
+  }
+
+  // =========================================================================
+  // MÃ HÓA URL DỰ PHÒNG (KHI KHÔNG CÓ BACKEND)
+  // =========================================================================
   function bytesToBase64Url(bytes) {
     let binary = "";
     const chunk = 0x8000;
@@ -201,9 +341,45 @@
 
   async function buildShareUrl(tree) {
     const cleanTree = sanitizeTree(tree);
+
+    // 1. Đồng bộ lên server để tạo đường link ngắn dùng được trên mọi thiết bị
+    const synced = await syncServerTree(cleanTree);
+    const effectiveTree = synced || cleanTree;
+    const token = getOwnerToken(effectiveTree.treeId);
+
+    if (token && isHttpOrigin() && (synced || serverAvailableCache)) {
+      const shareUrl = new URL(window.location.href);
+      shareUrl.hash = "";
+      shareUrl.search = "";
+      shareUrl.searchParams.set("t", effectiveTree.treeId);
+
+      const ownerEditUrl = new URL(shareUrl.toString());
+      ownerEditUrl.searchParams.set("edit", token);
+
+      let lanUrl = "";
+      const info = await fetchServerInfo();
+      if (
+        info?.lanIp &&
+        (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+      ) {
+        const lanObj = new URL(shareUrl.toString());
+        lanObj.hostname = info.lanIp;
+        lanUrl = lanObj.toString();
+      }
+
+      return {
+        url: shareUrl.toString(),
+        lanUrl,
+        ownerEditUrl: ownerEditUrl.toString(),
+        syncedTree: effectiveTree,
+        mode: "server",
+        warning: ""
+      };
+    }
+
+    // 2. Dự phòng khi mở dạng file tĩnh thuần (không có backend)
     const jsonStr = JSON.stringify(cleanTree);
     const utf8 = new TextEncoder().encode(jsonStr);
-
     let paramKey = "d";
     let encoded = "";
 
@@ -219,50 +395,67 @@
       encoded = bytesToBase64Url(utf8);
     }
 
-    const baseUrl = new URL(window.location.href);
-    baseUrl.search = "";
-    baseUrl.hash = `${paramKey}=${encoded}`;
-    const fullUrl = baseUrl.toString();
+    const fallbackUrl = new URL(window.location.href);
+    fallbackUrl.search = "";
+    fallbackUrl.hash = `${paramKey}=${encoded}`;
+    const fullUrl = fallbackUrl.toString();
 
-    const hasLocalBinary =
-      cleanTree.bgMusic.startsWith("data:") ||
-      cleanTree.gifts.some(
-        (g) =>
-          g.photoItems.some((p) => p.src.startsWith("data:")) ||
-          g.video.startsWith("data:") ||
-          g.audio.startsWith("data:")
-      );
-
-    if (fullUrl.length <= SAFE_URL_LIMIT) {
-      return {
-        url: fullUrl,
-        isLocalOnly: false,
-        warning: hasLocalBinary
-          ? "Mẹo: Bạn đang dùng file tải từ máy kích thước nhỏ nên link vẫn chia sẻ được, nhưng link sẽ khá dài. Để link gọn hơn, bạn có thể thay bằng URL ảnh/video/nhạc."
-          : ""
-      };
-    }
-
-    const localId = `loc_${Date.now().toString(36)}`;
-    saveLocalTreeById(localId, cleanTree);
-
-    baseUrl.hash = `local=${localId}`;
     return {
-      url: baseUrl.toString(),
-      isLocalOnly: true,
+      url: fullUrl,
+      lanUrl: "",
+      ownerEditUrl: "",
+      mode: "static-hash",
       warning:
-        "File ảnh/video/âm thanh bạn chọn từ máy quá lớn so với giới hạn độ dài URL. Link hiện tại đã lưu cục bộ để test trên chính trình duyệt này; khi gửi cho bạn bè ở máy khác, hãy dùng link URL ngoài (ảnh/YouTube/MP3) hoặc ít ảnh nhẹ hơn nhé!"
+        fullUrl.length > SAFE_URL_LIMIT
+          ? "Chưa kết nối được máy chủ lưu trữ nên đường link tĩnh hiện rất dài do chứa file đính kèm. Hãy chạy qua server.py để có link ngắn truy cập đa thiết bị nhé!"
+          : ""
     };
   }
 
   async function loadTreeFromUrl() {
-    const rawHash = (window.location.hash || "").replace(/^#/, "");
     const searchParams = new URLSearchParams(window.location.search);
-
+    const rawHash = (window.location.hash || "").replace(/^#/, "");
     const hashParams = new URLSearchParams(rawHash);
+
+    // 1. Tải cây thông từ server qua ?t=<id>
+    const serverTreeId = searchParams.get("t");
+    const editTokenFromUrl = searchParams.get("edit");
+    if (serverTreeId && isHttpOrigin()) {
+      if (editTokenFromUrl) {
+        saveOwnerToken(serverTreeId, editTokenFromUrl);
+        markTreeAsOwned(serverTreeId);
+        // Xóa tham số edit khỏi thanh địa chỉ để người dùng không lỡ copy nhầm link có quyền sửa
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("edit");
+          window.history.replaceState({}, "", cleanUrl.toString());
+        } catch (_) {}
+      }
+
+      const token = getOwnerToken(serverTreeId);
+      try {
+        const headers = token ? { "X-Owner-Token": token } : {};
+        const res = await fetch(`/api/trees/${encodeURIComponent(serverTreeId)}`, {
+          headers,
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.tree) {
+            serverAvailableCache = true;
+            return {
+              tree: sanitizeTree(data.tree),
+              source: "server",
+              isOwner: Boolean(data.isOwner)
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Tương thích ngược với link #z= hoặc #d=
     const zVal = hashParams.get("z") || searchParams.get("z");
     const dVal = hashParams.get("d") || searchParams.get("d");
-    const localId = hashParams.get("local") || searchParams.get("local");
 
     if (zVal) {
       try {
@@ -270,7 +463,7 @@
         const inflated = await inflateBytes(compressed);
         if (inflated) {
           const text = new TextDecoder().decode(inflated);
-          return { tree: sanitizeTree(JSON.parse(text)), source: "url" };
+          return { tree: sanitizeTree(JSON.parse(text)), source: "url", isOwner: false };
         }
       } catch (_) {}
     }
@@ -279,15 +472,8 @@
       try {
         const bytes = base64UrlToBytes(dVal);
         const text = new TextDecoder().decode(bytes);
-        return { tree: sanitizeTree(JSON.parse(text)), source: "url" };
+        return { tree: sanitizeTree(JSON.parse(text)), source: "url", isOwner: false };
       } catch (_) {}
-    }
-
-    if (localId) {
-      const localTree = loadLocalTreeById(localId);
-      if (localTree) {
-        return { tree: sanitizeTree(localTree), source: "local-link" };
-      }
     }
 
     return null;
@@ -312,27 +498,7 @@
     }
   }
 
-  function saveLocalTreeById(id, tree) {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_TREES_KEY);
-      const map = raw ? JSON.parse(raw) : {};
-      map[id] = tree;
-      window.localStorage.setItem(LOCAL_TREES_KEY, JSON.stringify(map));
-    } catch (_) {}
-  }
-
-  function loadLocalTreeById(id) {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_TREES_KEY);
-      if (!raw) return null;
-      const map = JSON.parse(raw);
-      return map[id] || null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function compressImageFile(file, maxWidth = 640, quality = 0.7) {
+  function compressImageFile(file, maxWidth = 720, quality = 0.78) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("Không đọc được file ảnh."));
@@ -371,6 +537,9 @@
     sanitizeTree,
     markTreeAsOwned,
     isTreeOwned,
+    createServerTree,
+    syncServerTree,
+    uploadMediaFile,
     buildShareUrl,
     loadTreeFromUrl,
     saveDraft,
