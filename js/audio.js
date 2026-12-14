@@ -1,11 +1,6 @@
 /**
  * =========================================================================
- * HỆ THỐNG ÂM THANH GIÁNG SINH (WEB AUDIO API + NHẠC TÙY CHỈNH)
- * Bao gồm:
- *  - Nhạc nền Giáng sinh nhẹ nhàng (hộp nhạc Web Audio hoặc link/file riêng)
- *  - Bộ hiệu ứng SFX: bay hộp quà (whoosh), bật nắp hộp (popOpen),
- *    mở giấy thư (paperOpen), trả hộp quà (returnChime), lấp lánh (sparkle)
- *  - Điều khiển độc lập Nhạc nền & Hiệu ứng âm thanh, tôn trọng autoplay
+ * HỆ THỐNG ÂM THANH GIÁNG SINH (NHẠC MẶC ĐỊNH BẬT + SFX + NHẠC RIÊNG THƯ)
  * =========================================================================
  */
 (function () {
@@ -18,36 +13,51 @@
     A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99
   };
 
-  // Giai điệu hộp nhạc Giáng sinh ấm áp ("We Wish You a Merry Christmas" + đoạn dịu)
-  const MELODY = [
-    ["D4", "G3", 1.0], ["G4", "G3", 1.0], ["G4", null, 0.5], ["A4", null, 0.5], ["G4", null, 0.5], ["F4", null, 0.5],
-    ["E4", "C4", 1.0], ["E4", null, 1.0], ["E4", "C4", 1.0],
-    ["A4", "D4", 1.0], ["A4", null, 0.5], ["B4", null, 0.5], ["A4", null, 0.5], ["G4", null, 0.5],
-    ["F4", "D4", 1.0], ["D4", null, 1.0], ["D4", null, 1.0],
-
-    ["B4", "G3", 1.0], ["B4", null, 0.5], ["C5", null, 0.5], ["B4", null, 0.5], ["A4", null, 0.5],
-    ["G4", "E4", 1.0], ["E4", null, 1.0], ["D4", "C4", 0.5], ["D4", null, 0.5],
-    ["E4", "C4", 1.0], ["A4", "D4", 1.0], ["F4", null, 1.0],
-    ["G4", "G3", 2.5], ["D4", null, 0.5],
-
-    ["G4", "C4", 1.0], ["G4", null, 1.0], ["G4", null, 1.0],
-    ["F4", "D4", 2.0], ["F4", null, 1.0],
-    ["G4", "E4", 1.0], ["F4", null, 1.0], ["E4", null, 1.0],
-    ["D4", "G3", 2.0], ["A4", null, 1.0],
-    ["B4", "G3", 1.0], ["A4", null, 0.5], ["A4", null, 0.5], ["G4", "C4", 1.0],
-    ["D5", "D4", 1.0], ["D4", null, 1.0], ["D4", null, 0.5], ["D4", null, 0.5],
-    ["E4", "C4", 1.0], ["A4", "D4", 1.0], ["F4", null, 1.0],
-    ["G4", "G3", 3.0]
-  ];
+  // Các giai điệu Giáng sinh có sẵn (Web Audio API)
+  const PRESET_MELODIES = {
+    wish: [
+      ["D4", "G3", 1.0], ["G4", "G3", 1.0], ["G4", null, 0.5], ["A4", null, 0.5], ["G4", null, 0.5], ["F4", null, 0.5],
+      ["E4", "C4", 1.0], ["E4", null, 1.0], ["E4", "C4", 1.0],
+      ["A4", "D4", 1.0], ["A4", null, 0.5], ["B4", null, 0.5], ["A4", null, 0.5], ["G4", null, 0.5],
+      ["F4", "D4", 1.0], ["D4", null, 1.0], ["D4", null, 1.0],
+      ["B4", "G3", 1.0], ["B4", null, 0.5], ["C5", null, 0.5], ["B4", null, 0.5], ["A4", null, 0.5],
+      ["G4", "E4", 1.0], ["E4", null, 1.0], ["D4", "C4", 0.5], ["D4", null, 0.5],
+      ["E4", "C4", 1.0], ["A4", "D4", 1.0], ["F4", null, 1.0],
+      ["G4", "G3", 3.0]
+    ],
+    jingle: [
+      ["E4", "C4", 0.75], ["E4", null, 0.75], ["E4", null, 1.5],
+      ["E4", "C4", 0.75], ["E4", null, 0.75], ["E4", null, 1.5],
+      ["E4", "C4", 0.75], ["G4", null, 0.75], ["C4", null, 1.0], ["D4", null, 0.5], ["E4", "C4", 3.0],
+      ["F4", "F4", 0.75], ["F4", null, 0.75], ["F4", null, 1.0], ["F4", null, 0.5],
+      ["F4", "C4", 0.75], ["E4", null, 0.75], ["E4", null, 0.75], ["E4", null, 0.75],
+      ["E4", "G3", 0.75], ["D4", null, 0.75], ["D4", null, 0.75], ["E4", null, 0.75], ["D4", "G3", 1.5], ["G4", null, 1.5]
+    ],
+    silent: [
+      ["G4", "C4", 1.5], ["A4", null, 0.5], ["G4", null, 1.0], ["E4", "C4", 3.0],
+      ["G4", "C4", 1.5], ["A4", null, 0.5], ["G4", null, 1.0], ["E4", "C4", 3.0],
+      ["D5", "G4", 2.0], ["D5", null, 1.0], ["B4", "G4", 3.0],
+      ["C5", "C4", 2.0], ["C5", null, 1.0], ["G4", "E4", 3.0],
+      ["A4", "F4", 2.0], ["A4", null, 1.0], ["C5", "F4", 1.5], ["B4", null, 0.5], ["A4", null, 1.0],
+      ["G4", "C4", 1.5], ["A4", null, 0.5], ["G4", null, 1.0], ["E4", "C4", 3.0]
+    ]
+  };
 
   const BEAT_SEC = 0.4;
   let ctx = null;
   let musicGain = null;
   let sfxGain = null;
-  let timerId = null;
-  let stepIndex = 0;
 
-  let isMusicPlaying = false;
+  let bgTimerId = null;
+  let bgStepIndex = 0;
+
+  let letterTimerId = null;
+  let letterStepIndex = 0;
+  let activeLetterPreset = "";
+
+  // Mặc định BẬT nhạc nền & hiệu ứng
+  let isMusicDesired = true;
+  let isMusicActuallyPlaying = false;
   let isSfxEnabled = true;
   let customBgSrc = "";
   let customAudioEl = null;
@@ -65,7 +75,7 @@
       sfxGain.connect(ctx.destination);
     }
     if (ctx.state === "suspended") {
-      ctx.resume();
+      ctx.resume().catch(() => {});
     }
     return true;
   }
@@ -87,25 +97,28 @@
     osc.stop(startTime + duration + 0.5);
   }
 
-  function scheduleSynthBeat() {
-    if (!isMusicPlaying || customBgSrc || !ctx) return;
-    const [lead, bass, beats] = MELODY[stepIndex];
+  function scheduleBgBeat() {
+    if (!isMusicDesired || !isMusicActuallyPlaying || customBgSrc || activeLetterPreset || !ctx) return;
+    if (ctx.state === "suspended") return;
+
+    const melody = PRESET_MELODIES.wish;
+    const [lead, bass, beats] = melody[bgStepIndex];
     const dur = beats * BEAT_SEC;
     const now = ctx.currentTime + 0.03;
 
     if (lead && NOTES[lead]) {
-      playTone(NOTES[lead], now, dur, musicGain, "sine", 0.36);
+      playTone(NOTES[lead], now, dur, musicGain, "sine", 0.34);
       playTone(NOTES[lead] * 2, now, dur * 0.65, musicGain, "triangle", 0.06);
     }
     if (bass && NOTES[bass]) {
       playTone(NOTES[bass], now, dur * 1.15, musicGain, "triangle", 0.14);
     }
 
-    stepIndex = (stepIndex + 1) % MELODY.length;
-    timerId = window.setTimeout(scheduleSynthBeat, dur * 1000);
+    bgStepIndex = (bgStepIndex + 1) % melody.length;
+    bgTimerId = window.setTimeout(scheduleBgBeat, dur * 1000);
   }
 
-  function stopCustomAudio() {
+  function stopCustomBgAudio() {
     if (customAudioEl) {
       customAudioEl.pause();
       customAudioEl.currentTime = 0;
@@ -113,7 +126,8 @@
   }
 
   function startMusic() {
-    if (isMusicPlaying) return true;
+    isMusicDesired = true;
+    if (activeLetterPreset) return true;
 
     if (customBgSrc) {
       if (!customAudioEl) {
@@ -124,60 +138,122 @@
       if (customAudioEl.src !== customBgSrc) {
         customAudioEl.src = customBgSrc;
       }
-      isMusicPlaying = true;
+      isMusicActuallyPlaying = true;
       customAudioEl.play().catch(() => {
-        // Nếu link nhạc ngoài lỗi thì tự chuyển về nhạc hộp nhạc Web Audio
-        customBgSrc = "";
-        if (ensureContext()) {
-          scheduleSynthBeat();
-        }
+        isMusicActuallyPlaying = false;
       });
       return true;
     }
 
     if (!ensureContext()) return false;
-    isMusicPlaying = true;
-    scheduleSynthBeat();
+    if (ctx.state === "running") {
+      if (!bgTimerId) {
+        isMusicActuallyPlaying = true;
+        scheduleBgBeat();
+      }
+    } else {
+      ctx.resume().then(() => {
+        if (isMusicDesired && !bgTimerId && !activeLetterPreset) {
+          isMusicActuallyPlaying = true;
+          scheduleBgBeat();
+        }
+      }).catch(() => {});
+    }
     return true;
   }
 
   function stopMusic() {
-    isMusicPlaying = false;
-    if (timerId) {
-      window.clearTimeout(timerId);
-      timerId = null;
+    isMusicDesired = false;
+    isMusicActuallyPlaying = false;
+    if (bgTimerId) {
+      window.clearTimeout(bgTimerId);
+      bgTimerId = null;
     }
-    stopCustomAudio();
+    stopCustomBgAudio();
   }
 
   function toggleMusic() {
-    if (isMusicPlaying) {
+    if (isMusicDesired) {
       stopMusic();
       return false;
     }
-    return startMusic();
+    startMusic();
+    return true;
   }
 
   function setCustomBgTrack(src) {
     const clean = (src || "").trim();
     if (clean === customBgSrc) return;
-    const wasPlaying = isMusicPlaying;
-    stopMusic();
+    const wasDesired = isMusicDesired;
+    if (bgTimerId) {
+      window.clearTimeout(bgTimerId);
+      bgTimerId = null;
+    }
+    stopCustomBgAudio();
+    isMusicActuallyPlaying = false;
     customBgSrc = clean;
-    if (wasPlaying) {
+    if (wasDesired) {
+      startMusic();
+    }
+  }
+
+  // Nhạc riêng cho từng lá thư (preset Web Audio)
+  function scheduleLetterPresetBeat() {
+    if (!activeLetterPreset || !ctx) return;
+    const key = activeLetterPreset.replace("preset:", "");
+    const melody = PRESET_MELODIES[key] || PRESET_MELODIES.silent;
+    const [lead, bass, beats] = melody[letterStepIndex];
+    const dur = beats * 0.42;
+    const now = ctx.currentTime + 0.03;
+
+    if (lead && NOTES[lead]) {
+      playTone(NOTES[lead], now, dur, musicGain, "sine", 0.38);
+    }
+    if (bass && NOTES[bass]) {
+      playTone(NOTES[bass], now, dur * 1.15, musicGain, "triangle", 0.15);
+    }
+
+    letterStepIndex = (letterStepIndex + 1) % melody.length;
+    letterTimerId = window.setTimeout(scheduleLetterPresetBeat, dur * 1000);
+  }
+
+  function startLetterPreset(presetValue) {
+    stopLetterPreset();
+    if (!presetValue || !presetValue.startsWith("preset:")) return false;
+    if (!ensureContext()) return false;
+
+    // Tạm ngưng nhạc nền chung để nhường giai điệu riêng cho lá thư
+    if (bgTimerId) {
+      window.clearTimeout(bgTimerId);
+      bgTimerId = null;
+    }
+    if (customAudioEl) customAudioEl.pause();
+    isMusicActuallyPlaying = false;
+
+    activeLetterPreset = presetValue;
+    letterStepIndex = 0;
+    scheduleLetterPresetBeat();
+    return true;
+  }
+
+  function stopLetterPreset() {
+    const hadPreset = Boolean(activeLetterPreset);
+    activeLetterPreset = "";
+    if (letterTimerId) {
+      window.clearTimeout(letterTimerId);
+      letterTimerId = null;
+    }
+    if (hadPreset && isMusicDesired) {
       startMusic();
     }
   }
 
   function toggleSfx() {
     isSfxEnabled = !isSfxEnabled;
-    if (isSfxEnabled) {
-      playSparkle();
-    }
+    if (isSfxEnabled) playSparkle();
     return isSfxEnabled;
   }
 
-  // Tiếng gió lướt nhẹ khi hộp quà bay tới giữa màn hình hoặc bay trả về
   function playWhoosh(ascending = true) {
     if (!isSfxEnabled || !ensureContext()) return;
     const now = ctx.currentTime;
@@ -203,7 +279,6 @@
     osc.stop(now + 0.34);
   }
 
-  // Tiếng bật nắp hộp quà + chuông mở quà
   function playPopOpen() {
     if (!isSfxEnabled || !ensureContext()) return;
     const now = ctx.currentTime;
@@ -227,12 +302,10 @@
     playTone(NOTES.G5, now + 0.24, 0.55, sfxGain, "sine", 0.3);
   }
 
-  // Tiếng sột soạt nhẹ khi mở lá thư + hợp âm ấm áp
   function playPaperOpen() {
     if (!isSfxEnabled || !ensureContext()) return;
     const now = ctx.currentTime;
 
-    // Tạo tiếng giấy mở từ white noise lọc thông dải (bandpass)
     const bufferSize = Math.floor(ctx.sampleRate * 0.22);
     const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const output = noiseBuffer.getChannelData(0);
@@ -276,17 +349,36 @@
     playTone(NOTES.G5, now + 0.09, 0.35, sfxGain, "sine", 0.22);
   }
 
+  // Tự mở khóa âm thanh ngay khi người dùng chạm/nhấn phím đầu tiên (nếu trình duyệt chặn autoplay lúc tải trang)
+  function setupDefaultMusicAutoUnlock() {
+    startMusic();
+    const unlockOnce = () => {
+      if (isMusicDesired && !isMusicActuallyPlaying && !activeLetterPreset) {
+        startMusic();
+      }
+      window.removeEventListener("pointerdown", unlockOnce);
+      window.removeEventListener("keydown", unlockOnce);
+    };
+    window.addEventListener("pointerdown", unlockOnce, { passive: true });
+    window.addEventListener("keydown", unlockOnce, { passive: true });
+  }
+
   window.HolidayAudio = {
+    setupDefaultMusicAutoUnlock,
     toggleMusic,
+    startMusic,
     stopMusic,
     toggleSfx,
     setCustomBgTrack,
+    startLetterPreset,
+    stopLetterPreset,
+    isLetterPresetPlaying: () => Boolean(activeLetterPreset),
     playWhoosh,
     playPopOpen,
     playPaperOpen,
     playReturnChime,
     playSparkle,
-    isMusicPlaying: () => isMusicPlaying,
+    isMusicDesired: () => isMusicDesired,
     isSfxEnabled: () => isSfxEnabled
   };
 })();

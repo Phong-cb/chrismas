@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cây Thông Giáng Sinh & Hộp Quà Tương Tác</title>
-  <meta name="description" content="Website thiệp và hộp quà Giáng sinh tương tác nhiều người dùng: tạo cây thông riêng, gửi hộp quà kèm thư, ảnh, video, âm thanh và chia sẻ qua link." />
+  <meta name="description" content="Website thiệp và hộp quà Giáng sinh tương tác nhiều người dùng: tạo cây thông riêng, thiết kế lá thư, thêm ảnh, nhạc riêng và chia sẻ qua link." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Dancing+Script:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=6" />
 </head>
 <body>
   <!-- =====================================================================
@@ -26,7 +26,7 @@
       <path d="M0,240 L0,165 L28,125 L56,165 L86,115 L118,165 L148,132 L180,168 L218,110 L256,168 L292,130 L328,168 L368,108 L408,170 L444,132 L482,168 L522,115 L560,168 L598,130 L636,170 L678,105 L718,168 L758,128 L796,170 L836,115 L878,170 L918,134 L956,170 L996,112 L1038,168 L1076,128 L1116,170 L1158,108 L1200,170 L1240,132 L1280,170 L1320,115 L1362,168 L1402,132 L1440,152 L1440,240 Z" fill="#0A1926" opacity="0.88" />
     </svg>
 
-    <!-- Lớp tuyết phủ kín mặt đất tự nhiên (nhiều lớp đồi tuyết) -->
+    <!-- Lớp tuyết phủ kín mặt đất tự nhiên -->
     <div class="snow-ground">
       <svg class="snow-drifts" viewBox="0 0 1440 220" preserveAspectRatio="none">
         <path d="M0,120 Q240,55 520,105 T1040,85 T1440,110 L1440,220 L0,220 Z" fill="#CBD5E1" opacity="0.35" />
@@ -40,20 +40,20 @@
   <canvas id="snowCanvas" aria-hidden="true"></canvas>
 
   <!-- =====================================================================
-       THANH ĐIỀU KHIỂN TRÊN GÓC MÀN HÌNH (NHẠC NỀN, HIỆU ỨNG SFX & TẠO CÂY)
+       THANH ĐIỀU KHIỂN GÓC TRÊN (NHẠC MẶC ĐỊNH BẬT, HIỆU ỨNG, TUYẾT & TẠO CÂY)
        ===================================================================== -->
   <header class="top-bar" aria-label="Thanh điều khiển chính">
     <div class="top-bar-left">
-      <button type="button" id="openBuilderBtn" class="btn-create-tree">
+      <button type="button" id="openCreateTreeBtn" class="btn-create-tree">
         <span aria-hidden="true">🎄</span>
         <span>Tạo cây thông của tôi</span>
       </button>
     </div>
 
     <div class="top-bar-right">
-      <button type="button" id="toggleMusicBtn" class="ctrl-pill" aria-pressed="false" title="Bật hoặc tắt nhạc nền Giáng sinh">
+      <button type="button" id="toggleMusicBtn" class="ctrl-pill is-active" aria-pressed="true" title="Bật hoặc tắt nhạc nền Giáng sinh">
         <span aria-hidden="true">🎵</span>
-        <span class="ctrl-text">Nhạc: Tắt</span>
+        <span class="ctrl-text">Nhạc: Bật</span>
       </button>
       <button type="button" id="toggleSfxBtn" class="ctrl-pill is-active" aria-pressed="true" title="Bật hoặc tắt hiệu ứng âm thanh tương tác">
         <span aria-hidden="true">🔔</span>
@@ -67,16 +67,30 @@
   </header>
 
   <!-- =====================================================================
-       KHÔNG GIAN CHÍNH: LỜI CHÀO + CÂY THÔNG LỚN + HỘP QUÀ DƯỚI GỐC CÂY
+       KHÔNG GIAN CHÍNH: TÊN CÂY THÔNG, LỜI NHẮN, NÚT CHỦ CÂY & CÂY THÔNG
        ===================================================================== -->
   <main class="outdoor-scene" id="outdoorScene">
-    <!-- Lời chào của chủ cây thông -->
     <section class="tree-banner" aria-live="polite">
-      <p class="tree-badge" id="treeOwnerBadge">✨ Cây thông Giáng sinh của <strong id="ownerNameDisplay">Ngôi Nhà Mùa Đông</strong></p>
+      <p class="tree-badge" id="treeOwnerBadge">✨ <strong id="ownerNameDisplay">Cây Thông Ngôi Nhà Mùa Đông</strong></p>
       <h1 class="tree-headline" id="treeGreetingDisplay">
         Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!
       </h1>
       <p class="tree-hint" id="giftCountHint">Chạm vào một hộp quà lung linh bên dưới để mở điều bất ngờ.</p>
+
+      <!-- Thanh hành động chỉ hiển thị cho CHỦ CÂY THÔNG -->
+      <div class="owner-actions-bar hidden" id="ownerActionsBar">
+        <button type="button" id="openGiftDesignerBtn" class="btn-festive-red">
+          <span aria-hidden="true">🎁</span>
+          <span>Tạo hộp quà</span>
+        </button>
+        <button type="button" id="openShareModalBtn" class="btn-secondary">
+          <span aria-hidden="true">🔗</span>
+          <span>Chia sẻ cây thông</span>
+        </button>
+        <button type="button" id="editTreeInfoBtn" class="btn-ghost btn-compact">
+          <span>✏️ Sửa tên & lời nhắn</span>
+        </button>
+      </div>
     </section>
 
     <!-- Tâm điểm chính giữa: Cây thông Noel lớn + Các hộp quà dưới gốc cây -->
@@ -110,29 +124,22 @@
             </linearGradient>
           </defs>
 
-          <!-- Bóng tuyết đổ dưới gốc cây -->
           <ellipse cx="210" cy="442" rx="145" ry="18" fill="#94A3B8" opacity="0.35" />
-
-          <!-- Thân cây gỗ -->
           <rect x="190" y="380" width="40" height="62" rx="6" fill="#4E2A1B" />
 
-          <!-- 4 tầng tán lá thông phủ chút tuyết viền nhẹ -->
           <path d="M210,248 C280,300 342,350 375,392 C310,410 110,410 45,392 C78,350 140,300 210,248 Z" fill="url(#tierBase)" />
           <path d="M210,180 C270,232 320,278 346,318 C288,334 132,334 74,318 C100,278 150,232 210,180 Z" fill="url(#tierMid2)" />
           <path d="M210,115 C258,164 298,206 318,244 C268,258 152,258 102,244 C122,206 162,164 210,115 Z" fill="url(#tierMid1)" />
           <path d="M210,56 C244,98 272,138 286,174 C248,186 172,186 134,174 C148,138 176,98 210,56 Z" fill="url(#tierTop)" />
 
-          <!-- Dây ruy băng vàng quấn quanh cây -->
           <path d="M148,154 Q210,180 272,150" fill="none" stroke="#FBBF24" stroke-width="3" stroke-dasharray="6 6" opacity="0.75" />
           <path d="M114,226 Q210,262 306,222" fill="none" stroke="#FBBF24" stroke-width="3" stroke-dasharray="6 6" opacity="0.75" />
           <path d="M88,302 Q210,342 332,298" fill="none" stroke="#FBBF24" stroke-width="3" stroke-dasharray="6 6" opacity="0.75" />
           <path d="M62,374 Q210,418 358,370" fill="none" stroke="#FBBF24" stroke-width="3" stroke-dasharray="6 6" opacity="0.75" />
 
-          <!-- Ngôi sao lớn tỏa sáng trên đỉnh -->
           <circle cx="210" cy="42" r="42" fill="url(#starLight)" />
           <polygon class="tree-star" points="210,14 218,32 238,34 223,47 227,66 210,56 193,66 197,47 182,34 202,32" fill="#FBBF24" stroke="#FEF3C7" stroke-width="2" />
 
-          <!-- Châu trang trí và đèn nhấp nháy -->
           <circle cx="182" cy="142" r="7" fill="#DC2626" />
           <circle cx="238" cy="146" r="6.5" fill="#FBBF24" />
           <circle cx="152" cy="212" r="7.5" fill="#38BDF8" />
@@ -147,7 +154,6 @@
           <circle cx="232" cy="362" r="8.5" fill="#FBBF24" />
           <circle cx="310" cy="360" r="8" fill="#F472B6" />
 
-          <!-- Các bóng đèn LED nhỏ nhấp nháy -->
           <circle class="bulb-glow b1" cx="204" cy="112" r="3.5" fill="#FEF3C7" />
           <circle class="bulb-glow b2" cx="165" cy="166" r="3.5" fill="#FBBF24" />
           <circle class="bulb-glow b3" cx="255" cy="170" r="3.5" fill="#FEF3C7" />
@@ -163,21 +169,17 @@
       </div>
 
       <!-- Khu vực các hộp quà đặt ngay dưới gốc cây -->
-      <div class="gifts-under-tree" id="giftsContainer" role="list" aria-label="Danh sách hộp quà dưới gốc cây">
-        <!-- Render động bằng JS -->
-      </div>
+      <div class="gifts-under-tree" id="giftsContainer" role="list" aria-label="Danh sách hộp quà dưới gốc cây"></div>
     </section>
   </main>
 
-  <!-- Toast thông báo nổi nhẹ nhàng (ví dụ trả hộp quà, sao chép link) -->
   <div id="toastBanner" class="toast-banner hidden" role="status" aria-live="polite"></div>
 
   <!-- =====================================================================
-       2. SÂN KHẤU MỞ HỘP QUÀ & ĐỌC LÁ THƯ (5 BƯỚC TƯƠNG TÁC BẮT BUỘC)
+       2. SÂN KHẤU MỞ HỘP QUÀ & ĐỌC LÁ THƯ (5 BƯỚC + NỀN TRẮNG PHÓNG TO)
        ===================================================================== -->
   <div id="giftStageOverlay" class="gift-stage-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="stageTitle">
     <div class="gift-stage-content" id="giftStageContent">
-      <!-- Hộp quà phóng to ở trung tâm (có nắp mở 3D + lá thư trồi lên) -->
       <div class="center-gift-wrap" id="centerGiftWrap">
         <div class="stage-gift-box" id="stageGiftBox">
           <div class="stage-gift-lid" id="stageGiftLid">
@@ -188,7 +190,7 @@
             <span class="gift-ribbon-h"></span>
           </div>
 
-          <!-- Bước 4: Hình lá thư (phong bì thuần, không đóng khung) nhô lên từ trong hộp quà -->
+          <!-- Bước 4: Hình phong bì thuần nhô lên từ hộp quà -->
           <button type="button" id="risingLetterBtn" class="rising-letter hidden" aria-label="Nhấn vào lá thư để mở đọc nội dung">
             <svg class="envelope-svg" viewBox="0 0 160 112" aria-hidden="true">
               <defs>
@@ -205,18 +207,13 @@
                   <stop offset="100%" stop-color="#EFE3CA" />
                 </linearGradient>
               </defs>
-              <!-- Thân phong bì -->
               <rect x="6" y="14" width="148" height="92" rx="8" fill="url(#envBack)" stroke="#E5D3B3" stroke-width="2" />
-              <!-- Tờ thư trắng hé nhẹ bên trong khi mở nắp -->
               <rect class="env-inner-sheet" x="16" y="20" width="128" height="72" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
-              <!-- Hai nếp gấp dưới của phong bì -->
               <polygon points="6,106 80,56 154,106" fill="url(#envFront)" stroke="#E5D3B3" stroke-width="1.5" />
               <polygon points="6,14 64,60 6,106" fill="#FAF4E8" stroke="#E5D3B3" stroke-width="1.5" />
               <polygon points="154,14 96,60 154,106" fill="#FAF4E8" stroke="#E5D3B3" stroke-width="1.5" />
-              <!-- Nắp phong bì mở gập lên khi nhấn -->
               <g class="env-flap-group">
                 <polygon points="6,14 80,68 154,14" fill="url(#envFlap)" stroke="#DFC9A3" stroke-width="1.8" />
-                <!-- Dấu sáp đỏ niêm phong -->
                 <circle cx="80" cy="62" r="13" fill="#DC2626" stroke="#FEF3C7" stroke-width="1.5" />
                 <text x="80" y="66.5" text-anchor="middle" font-size="12" fill="#FEF3C7">❄</text>
               </g>
@@ -242,38 +239,45 @@
         </div>
       </div>
 
-      <!-- Bước 4 -> 5: Gợi ý nhấn vào lá thư -->
+      <!-- Bước 4 -> 5: Gợi ý nhấn vào phong bì -->
       <div class="letter-prompt hidden" id="letterPrompt">
         <p>✨ Nắp hộp đã mở! Hãy <strong>nhấn vào lá thư</strong> phía trên để đọc lời chúc bên trong.</p>
       </div>
 
-      <!-- Bước 5: Nội dung chi tiết lá thư (nền trắng, phóng to mượt mà khi mở) -->
-      <article class="letter-detail-card letter-paper-card hidden" id="letterDetailCard" aria-live="polite">
-        <div class="letter-header">
-          <p class="letter-to">Gửi <strong id="letterRecipientName" class="letter-accent-red"></strong>,</p>
-          <h2 class="letter-title" id="letterTitle"></h2>
-        </div>
+      <!-- Bước 5: Lá thư phóng to nền trắng (giấy kẻ ngang, ảnh tự do vị trí/kích thước, nhạc riêng) -->
+      <article class="letter-detail-card letter-paper-card is-ruled-paper hidden" id="letterDetailCard" aria-live="polite">
+        <div class="letter-stickers-bar" id="letterStickersTop" aria-hidden="true"></div>
+        <div class="letter-holly-corner" aria-hidden="true">🎄</div>
 
-        <div class="letter-body" id="letterBody"></div>
-
-        <!-- Media đính kèm: chỉ hiển thị phần nào có dữ liệu -->
-        <div class="letter-media-stack" id="letterMediaStack">
-          <figure class="media-block hidden" id="letterImageWrap">
-            <img id="letterImage" alt="Hình ảnh đính kèm trong lá thư Giáng sinh" loading="lazy" />
-          </figure>
-
-          <div class="media-block hidden" id="letterVideoWrap">
-            <!-- Chèn video HTML5 hoặc iframe YouTube/Vimeo động -->
+        <div class="letter-paper-surface" id="letterPaperSurface">
+          <div class="letter-header">
+            <p class="letter-to">Gửi <strong id="letterRecipientName" class="letter-accent-red"></strong>,</p>
+            <h2 class="letter-title" id="letterTitle"></h2>
           </div>
 
+          <div class="letter-body" id="letterBody"></div>
+
+          <!-- Lớp ảnh đặt tự do theo vị trí & kích thước người tạo chọn -->
+          <div class="letter-free-photos hidden" id="letterFreePhotos"></div>
+        </div>
+
+        <!-- Media video / nhạc riêng bên dưới -->
+        <div class="letter-media-stack" id="letterMediaStack">
+          <div class="media-block hidden" id="letterVideoWrap"></div>
+
           <div class="media-block audio-player-box hidden" id="letterAudioWrap">
-            <p class="media-label">🎧 Âm thanh đính kèm cho lá thư</p>
-            <audio id="letterAudio" controls preload="metadata"></audio>
+            <div class="letter-audio-head">
+              <p class="media-label" id="letterAudioTitle">🎵 Nhạc riêng dành cho lá thư</p>
+              <button type="button" id="toggleLetterPresetAudioBtn" class="btn-mini-light hidden">
+                ▶ Nghe giai điệu thư
+              </button>
+            </div>
+            <audio id="letterAudio" controls preload="metadata" class="hidden"></audio>
           </div>
         </div>
 
         <div class="letter-footer">
-          <p class="letter-from">Thương mến từ <strong id="letterFromName" class="letter-accent-red"></strong></p>
+          <p class="letter-from">Từ, <strong id="letterFromName" class="letter-accent-red"></strong></p>
           <button type="button" id="closeLetterBtn" class="btn-festive-green">
             Cất thư & Quay lại gốc cây thông
           </button>
@@ -283,162 +287,307 @@
   </div>
 
   <!-- =====================================================================
-       3. TRÌNH TẠO CÂY THÔNG & HỘP QUÀ ("TẠO CÂY THÔNG CỦA TÔI")
+       3. MODAL BƯỚC 1: TẠO CÂY THÔNG CỦA TÔI (NHẬP TÊN CÂY THÔNG & LỜI NHẮN CHUNG)
        ===================================================================== -->
-  <div id="builderModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="builderModalTitle">
-    <div class="builder-dialog glass-panel">
+  <div id="createTreeModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="createTreeModalTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
       <div class="builder-head">
         <div>
-          <p class="builder-kicker">Cá nhân hóa & Chia sẻ</p>
-          <h2 id="builderModalTitle">Tạo Cây Thông Của Tôi</h2>
+          <p class="builder-kicker">Khởi tạo không gian Giáng sinh</p>
+          <h2 id="createTreeModalTitle">Tạo Cây Thông Của Tôi</h2>
         </div>
-        <button type="button" id="closeBuilderBtn" class="icon-close-btn" aria-label="Đóng trình tạo cây thông">&times;</button>
+        <button type="button" id="closeCreateTreeBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <form id="createTreeForm" class="builder-scroll">
+        <div class="builder-section">
+          <div class="field">
+            <label for="createTreeName">Tên cây thông *</label>
+            <input type="text" id="createTreeName" maxlength="50" placeholder="Ví dụ: Cây thông nhà Thảo" required />
+          </div>
+
+          <div class="field">
+            <label for="createTreeGreeting">Lời nhắn chung trên cây thông *</label>
+            <textarea id="createTreeGreeting" rows="3" maxlength="180" placeholder="Ví dụ: Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!" required></textarea>
+          </div>
+
+          <div class="field">
+            <label for="createTreeMusicUrl">Nhạc nền mặc định của cây (tùy chọn — để trống dùng hộp nhạc Giáng sinh)</label>
+            <div class="upload-combo-row">
+              <input type="url" id="createTreeMusicUrl" placeholder="Dán link nhạc MP3/OGG..." />
+              <label for="createTreeMusicFile" class="btn-upload-pill">
+                <span aria-hidden="true">🎵</span>
+                <span>Tải file nhạc lên</span>
+              </label>
+              <input type="file" id="createTreeMusicFile" accept="audio/*" class="sr-only-file" />
+            </div>
+            <p class="field-note" id="createTreeMusicStatus"></p>
+          </div>
+        </div>
+
+        <div class="modal-footer-actions">
+          <button type="button" id="cancelCreateTreeBtn" class="btn-ghost">Hủy</button>
+          <button type="submit" id="confirmCreateTreeBtn" class="btn-festive-green">
+            🎄 Xác nhận tạo cây thông
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       4. MODAL SOẠN THƯ & TẠO HỘP QUÀ 3 BƯỚC (PHONG CÁCH GIẤY TRẮNG KẺ NGANG)
+       ===================================================================== -->
+  <div id="giftDesignerModal" class="builder-modal composer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="giftDesignerTitle">
+    <div class="composer-shell">
+      <!-- Thanh đầu trang giống mẫu: nút Quay lại | Tiêu đề + tiến trình 1/3 | Đóng -->
+      <div class="composer-topbar">
+        <button type="button" id="composerBackBtn" class="composer-icon-btn" aria-label="Quay lại">
+          &#8592;
+        </button>
+        <div class="composer-title-wrap">
+          <h2 id="giftDesignerTitle">Lời chúc cho <span id="composerRecipientHeading">bạn thân</span></h2>
+          <div class="step-progress-row" aria-label="Tiến trình soạn quà">
+            <div class="step-bars">
+              <span class="step-bar is-active" data-step-bar="1"></span>
+              <span class="step-bar" data-step-bar="2"></span>
+              <span class="step-bar" data-step-bar="3"></span>
+            </div>
+            <span class="step-fraction" id="composerStepLabel">1 / 3</span>
+          </div>
+        </div>
+        <button type="button" id="closeGiftDesignerBtn" class="composer-icon-btn" aria-label="Đóng trình tạo hộp quà">
+          &times;
+        </button>
+      </div>
+
+      <div class="composer-body">
+        <form id="giftEditorForm" class="composer-form">
+          <!-- BƯỚC 1 / 3: GIẤY TRẮNG DÒNG KẺ SOẠN LỜI CHÚC -->
+          <div class="composer-step" id="composerStep1">
+            <div class="ruled-paper-composer">
+              <div class="paper-corner-decor" aria-hidden="true">🎄</div>
+
+              <div class="paper-top-meta">
+                <div class="paper-to-row">
+                  <span class="paper-prefix">Gửi</span>
+                  <input type="text" id="giftRecipient" class="paper-inline-input" maxlength="40" placeholder="Tên người nhận..." required />
+                  <span class="paper-comma">,</span>
+                </div>
+                <select id="giftColor" class="paper-box-select" aria-label="Màu hộp quà">
+                  <option value="crimson">🎁 Hộp Đỏ</option>
+                  <option value="emerald">🎁 Hộp Xanh Lá</option>
+                  <option value="gold">🎁 Hộp Vàng</option>
+                  <option value="royal">🎁 Hộp Xanh Đêm</option>
+                  <option value="berry">🎁 Hộp Hồng Mận</option>
+                </select>
+              </div>
+
+              <input type="text" id="giftTitle" class="paper-title-input" maxlength="90" placeholder="Tiêu đề lá thư (ví dụ: Chúc mừng Giáng sinh an lành!)" required />
+
+              <textarea id="giftMessage" class="paper-ruled-textarea" rows="6" maxlength="1000" placeholder="Viết điều gì đó ấm áp..." required></textarea>
+
+              <div class="paper-inspiration-row">
+                <span>Chưa biết viết gì?</span>
+                <button type="button" id="inspireWishBtn" class="paper-link-btn">Tìm cảm hứng</button>
+              </div>
+
+              <div class="paper-quick-media-row">
+                <button type="button" id="jumpToStep2Btn" class="paper-chip-action">
+                  <span aria-hidden="true">🖼️</span>
+                  <span>Thêm & chỉnh ảnh (<span id="step1PhotoCount">0</span>)</span>
+                </button>
+                <button type="button" id="jumpToStep3Btn" class="paper-chip-action">
+                  <span aria-hidden="true">🎙️</span>
+                  <span id="step1AudioLabel">Thêm lời nhắn thoại / nhạc riêng</span>
+                </button>
+              </div>
+
+              <div class="paper-bottom-row">
+                <div class="paper-from-row">
+                  <span class="paper-prefix">Từ,</span>
+                  <input type="text" id="giftSenderName" class="paper-inline-input" maxlength="40" placeholder="Tên của bạn" />
+                </div>
+                <span class="paper-char-count" id="giftCharCount">0/1000</span>
+              </div>
+            </div>
+
+            <!-- Công tắc "Ẩn tên tôi" ngay dưới tờ giấy giống mẫu -->
+            <div class="composer-below-card">
+              <label class="hide-name-row" for="giftHideSender">
+                <span>Ẩn tên tôi</span>
+                <input type="checkbox" id="giftHideSender" class="toggle-switch" />
+              </label>
+
+              <div class="composer-step-actions">
+                <button type="button" id="resetGiftFormBtn" class="btn-text hidden">Hủy sửa</button>
+                <button type="button" id="toStep2Btn" class="btn-festive-red">
+                  Tiếp tục: Ảnh & Trang trí &rarr;
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- BƯỚC 2 / 3: TẢI ẢNH, KÉO THẢ VỊ TRÍ & KÍCH THƯỚC TỰ DO + TRANG TRÍ -->
+          <div class="composer-step hidden" id="composerStep2">
+            <div class="step2-toolbar glass-panel">
+              <div class="upload-combo-row">
+                <label for="giftImageFileInput" class="btn-upload-pill">
+                  <span aria-hidden="true">🖼️</span>
+                  <span>Tải file ảnh lên</span>
+                </label>
+                <input type="file" id="giftImageFileInput" accept="image/*" multiple class="sr-only-file" />
+                <input type="url" id="giftImageUrlInput" placeholder="Hoặc dán link ảnh (https://...) rồi bấm Thêm" />
+                <button type="button" id="addImageUrlBtn" class="btn-secondary">+ Thêm link</button>
+              </div>
+
+              <div class="form-grid-3">
+                <div class="field">
+                  <label for="letterThemeSelect">Viền trang trí</label>
+                  <select id="letterThemeSelect">
+                    <option value="classic">Trắng Cổ Điển</option>
+                    <option value="festive-red">Viền Đỏ Giáng Sinh</option>
+                    <option value="pine-gold">Viền Thông & Vàng</option>
+                    <option value="snow-frost">Viền Tuyết Mùa Đông</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="letterFontSelect">Kiểu chữ</label>
+                  <select id="letterFontSelect">
+                    <option value="sans">Hiện đại dễ đọc</option>
+                    <option value="serif">Thanh lịch (Serif)</option>
+                    <option value="script">Chữ viết tay</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="letterAlignSelect">Căn lề</label>
+                  <select id="letterAlignSelect">
+                    <option value="left">Căn trái</option>
+                    <option value="center">Căn giữa</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="sticker-picker" id="stickerPicker">
+                <button type="button" class="sticker-chip" data-sticker="🎄">🎄 Cây thông</button>
+                <button type="button" class="sticker-chip" data-sticker="❄️">❄️ Bông tuyết</button>
+                <button type="button" class="sticker-chip" data-sticker="⭐">⭐ Ngôi sao</button>
+                <button type="button" class="sticker-chip" data-sticker="🎁">🎁 Hộp quà</button>
+                <button type="button" class="sticker-chip" data-sticker="🔔">🔔 Chuông</button>
+                <button type="button" class="sticker-chip" data-sticker="🦌">🦌 Tuần lộc</button>
+                <button type="button" class="sticker-chip" data-sticker="🕯️">🕯️ Ánh nến</button>
+                <button type="button" class="sticker-chip" data-sticker="✨">✨ Lấp lánh</button>
+              </div>
+              <p class="field-note" id="giftImageStatus">Mẹo: Kéo ảnh để đổi vị trí tự do trên lá thư, kéo góc ↘ để chỉnh kích thước ảnh.</p>
+            </div>
+
+            <!-- Bảng thiết kế lá thư nền trắng trực quan (kéo thả vị trí & kích thước ảnh tự do) -->
+            <div class="interactive-paper-stage letter-paper-card is-ruled-paper" id="interactivePaperStage" data-theme="classic" data-font="sans" data-align="left">
+              <div class="letter-stickers-bar" id="previewStickers"></div>
+              <p class="preview-mini-to">Gửi <strong class="letter-accent-red" id="previewRecipient">Người nhận</strong>,</p>
+              <h4 class="preview-mini-title" id="previewTitle">Tiêu đề lá thư của bạn</h4>
+              <p class="preview-mini-body" id="previewMessage">Nội dung lời chúc sẽ hiện tại đây...</p>
+
+              <!-- Vùng ảnh tự do nằm trực tiếp trên lá thư -->
+              <div class="free-photos-layer" id="freePhotosEditorLayer"></div>
+
+              <p class="preview-mini-from">Từ, <strong class="letter-accent-red" id="previewSender">Tên của bạn</strong></p>
+            </div>
+
+            <div class="composer-step-actions">
+              <button type="button" id="backToStep1Btn" class="btn-ghost">&larr; Quay lại soạn chữ</button>
+              <button type="button" id="toStep3Btn" class="btn-festive-red">Tiếp tục: Nhạc & Video &rarr;</button>
+            </div>
+          </div>
+
+          <!-- BƯỚC 3 / 3: NHẠC RIÊNG CHO LÁ THƯ, VIDEO & HOÀN TẤT -->
+          <div class="composer-step hidden" id="composerStep3">
+            <div class="step3-card glass-panel">
+              <div class="media-input-group">
+                <span class="media-group-title">🎵 Thêm nhạc riêng / lời nhắn thoại cho lá thư</span>
+                <div class="field">
+                  <label for="giftMusicPreset">Chọn giai điệu Giáng sinh có sẵn</label>
+                  <select id="giftMusicPreset">
+                    <option value="">Không dùng nhạc riêng (dùng nhạc nền chung)</option>
+                    <option value="preset:jingle">🔔 Giai điệu Jingle Bells (hộp nhạc)</option>
+                    <option value="preset:silent">🌙 Giai điệu Silent Night (dịu êm)</option>
+                    <option value="preset:wish">🎄 Giai điệu We Wish You a Merry Christmas</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="giftAudioUrl">Hoặc tải file nhạc lên / nhập link MP3</label>
+                  <div class="upload-combo-row">
+                    <input type="url" id="giftAudioUrl" placeholder="Dán link nhạc MP3/OGG (https://...)" />
+                    <label for="giftAudioFile" class="btn-upload-pill">
+                      <span aria-hidden="true">📁</span>
+                      <span>Tải file nhạc lên</span>
+                    </label>
+                    <input type="file" id="giftAudioFile" accept="audio/*" class="sr-only-file" />
+                  </div>
+                </div>
+                <audio id="draftAudioPreview" controls class="draft-audio-preview hidden"></audio>
+                <p class="field-note" id="giftAudioStatus"></p>
+              </div>
+
+              <div class="media-input-group">
+                <span class="media-group-title">🎬 Video đính kèm (tùy chọn — hỗ trợ MP4/WebM hoặc link YouTube)</span>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="giftVideoUrl">Nhập link video / YouTube</label>
+                    <input type="url" id="giftVideoUrl" placeholder="https://youtube.com/watch?v=... hoặc .mp4" />
+                  </div>
+                  <div class="field">
+                    <label for="giftVideoFile">Hoặc chọn video ngắn từ máy</label>
+                    <input type="file" id="giftVideoFile" accept="video/*" />
+                  </div>
+                </div>
+                <p class="field-note" id="giftVideoStatus"></p>
+              </div>
+            </div>
+
+            <div class="composer-step-actions">
+              <button type="button" id="backToStep2Btn" class="btn-ghost">&larr; Quay lại chỉnh ảnh</button>
+              <button type="submit" id="saveGiftBtn" class="btn-festive-green">
+                🎁 Lưu hộp quà vào cây thông
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Danh sách hộp quà hiện có trên cây của chủ nhân -->
+        <section class="builder-section composer-gift-list-section">
+          <div class="builder-section-row">
+            <h3>Các hộp quà trên cây thông (<span id="builderGiftCount">0</span>)</h3>
+          </div>
+          <ul id="builderGiftList" class="builder-gift-list"></ul>
+          <p id="builderGiftEmpty" class="empty-note hidden">Chưa có hộp quà nào dưới gốc cây. Hãy soạn hộp quà đầu tiên ở trên nhé!</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       5. MODAL CHIA SẺ CÂY THÔNG QUA LINK (DÀNH CHO CHỦ CÂY THÔNG)
+       ===================================================================== -->
+  <div id="shareModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Gửi cây thông cho bạn bè</p>
+          <h2 id="shareModalTitle">Chia Sẻ Cây Thông</h2>
+        </div>
+        <button type="button" id="closeShareModalBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
       </div>
 
       <div class="builder-scroll">
-        <!-- Cài đặt chung cho cây thông -->
         <section class="builder-section">
-          <h3>1. Thông tin cây thông & Nhạc nền</h3>
-          <div class="form-grid-2">
-            <div class="field">
-              <label for="builderOwner">Tên của bạn (chủ cây thông)</label>
-              <input type="text" id="builderOwner" maxlength="40" placeholder="Ví dụ: Minh Anh" />
-            </div>
-            <div class="field">
-              <label for="builderGreeting">Lời chào trên cây thông</label>
-              <input type="text" id="builderGreeting" maxlength="140" placeholder="Chọn hộp quà mang tên bạn dưới gốc cây nhé!" />
-            </div>
-          </div>
-
-          <div class="form-grid-2">
-            <div class="field">
-              <label for="builderMusicUrl">Link nhạc nền riêng (tùy chọn MP3/OGG, để trống = hộp nhạc mặc định)</label>
-              <input type="url" id="builderMusicUrl" placeholder="https://example.com/christmas.mp3" />
-            </div>
-            <div class="field">
-              <label for="builderMusicFile">Hoặc chọn file nhạc nền nhẹ từ máy</label>
-              <input type="file" id="builderMusicFile" accept="audio/*" />
-            </div>
-          </div>
-          <p class="field-note" id="builderMusicStatus"></p>
-        </section>
-
-        <!-- Form thêm / sửa hộp quà -->
-        <section class="builder-section">
-          <div class="builder-section-row">
-            <h3 id="giftFormHeading">2. Thêm hộp quà mới dưới gốc cây</h3>
-            <button type="button" id="resetGiftFormBtn" class="btn-text hidden">Hủy sửa</button>
-          </div>
-
-          <form id="giftEditorForm" class="gift-editor-form">
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="giftRecipient">Tên người nhận *</label>
-                <input type="text" id="giftRecipient" maxlength="40" placeholder="Ví dụ: Bảo Ngọc" required />
-              </div>
-              <div class="field">
-                <label for="giftColor">Màu sắc hộp quà</label>
-                <select id="giftColor">
-                  <option value="crimson">Đỏ Giáng Sinh & Nơ Vàng</option>
-                  <option value="emerald">Xanh Lá Thông & Nơ Kem</option>
-                  <option value="gold">Vàng Ánh Nến & Nơ Đỏ</option>
-                  <option value="royal">Xanh Đêm & Nơ Vàng</option>
-                  <option value="berry">Hồng Mận Ấm & Nơ Vàng</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="giftTitle">Tiêu đề lá thư *</label>
-              <input type="text" id="giftTitle" maxlength="90" placeholder="Chúc mừng Giáng sinh an lành!" required />
-            </div>
-
-            <div class="field">
-              <label for="giftMessage">Nội dung lời chúc / lá thư *</label>
-              <textarea id="giftMessage" rows="3" maxlength="900" placeholder="Viết lời chúc thật ấm áp dành riêng cho người ấy..." required></textarea>
-            </div>
-
-            <!-- Hình ảnh đính kèm -->
-            <div class="media-input-group">
-              <span class="media-group-title">🖼️ Hình ảnh đính kèm (tùy chọn)</span>
-              <div class="form-grid-2">
-                <div class="field">
-                  <label for="giftImageUrl">Nhập link ảnh</label>
-                  <input type="url" id="giftImageUrl" placeholder="https://..." />
-                </div>
-                <div class="field">
-                  <label for="giftImageFile">Hoặc chọn ảnh từ máy</label>
-                  <input type="file" id="giftImageFile" accept="image/*" />
-                </div>
-              </div>
-              <p class="field-note" id="giftImageStatus"></p>
-            </div>
-
-            <!-- Video đính kèm -->
-            <div class="media-input-group">
-              <span class="media-group-title">🎬 Video đính kèm (tùy chọn — hỗ trợ MP4/WebM hoặc link YouTube)</span>
-              <div class="form-grid-2">
-                <div class="field">
-                  <label for="giftVideoUrl">Nhập link video / YouTube</label>
-                  <input type="url" id="giftVideoUrl" placeholder="https://youtube.com/watch?v=... hoặc .mp4" />
-                </div>
-                <div class="field">
-                  <label for="giftVideoFile">Hoặc chọn video ngắn từ máy</label>
-                  <input type="file" id="giftVideoFile" accept="video/*" />
-                </div>
-              </div>
-              <p class="field-note" id="giftVideoStatus"></p>
-            </div>
-
-            <!-- Âm thanh riêng cho lá thư -->
-            <div class="media-input-group">
-              <span class="media-group-title">🎵 Âm thanh riêng cho lá thư (tùy chọn)</span>
-              <div class="form-grid-2">
-                <div class="field">
-                  <label for="giftAudioUrl">Nhập link audio</label>
-                  <input type="url" id="giftAudioUrl" placeholder="https://example.com/voice.mp3" />
-                </div>
-                <div class="field">
-                  <label for="giftAudioFile">Hoặc chọn file audio nhẹ từ máy</label>
-                  <input type="file" id="giftAudioFile" accept="audio/*" />
-                </div>
-              </div>
-              <p class="field-note" id="giftAudioStatus"></p>
-            </div>
-
-            <div class="gift-form-actions">
-              <button type="submit" id="saveGiftBtn" class="btn-festive-green">
-                + Thêm hộp quà vào cây thông
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <!-- Danh sách hộp quà hiện có -->
-        <section class="builder-section">
-          <div class="builder-section-row">
-            <h3>3. Các hộp quà trên cây thông (<span id="builderGiftCount">0</span>)</h3>
-            <button type="button" id="restoreSampleBtn" class="btn-text">Khôi phục mẫu thử</button>
-          </div>
-          <ul id="builderGiftList" class="builder-gift-list"></ul>
-          <p id="builderGiftEmpty" class="empty-note hidden">Chưa có hộp quà nào. Hãy thêm ít nhất 1 hộp quà ở trên!</p>
-        </section>
-
-        <!-- Xuất link chia sẻ cây thông -->
-        <section class="builder-section share-panel">
-          <h3>4. Chia sẻ cây thông qua đường link</h3>
+          <p class="empty-note">
+            Người nhận mở link này sẽ thấy đúng cây thông và các hộp quà của bạn (không thấy nút chỉnh sửa của chủ cây).
+          </p>
           <div id="shareWarningBox" class="warning-box hidden" role="alert"></div>
-          <div class="share-controls">
-            <button type="button" id="generateShareBtn" class="btn-festive-red">
-              🔗 Tạo link chia sẻ
-            </button>
-            <button type="button" id="previewTreeBtn" class="btn-ghost">
-              👀 Xem cây thông ngay
-            </button>
-          </div>
           <div class="share-url-row">
-            <input type="text" id="shareUrlOutput" readonly placeholder="Bấm 'Tạo link chia sẻ' để xuất đường dẫn..." aria-label="Đường dẫn chia sẻ cây thông" />
-            <button type="button" id="copyShareBtn" class="btn-secondary">Sao chép link</button>
+            <input type="text" id="shareUrlOutput" readonly placeholder="Đang tạo đường dẫn..." aria-label="Đường dẫn chia sẻ cây thông" />
+            <button type="button" id="copyShareBtn" class="btn-festive-red">Sao chép link</button>
           </div>
           <p class="field-note" id="shareFeedback"></p>
         </section>
@@ -446,9 +595,9 @@
     </div>
   </div>
 
-  <script src="js/snow.js" defer></script>
-  <script src="js/audio.js" defer></script>
-  <script src="js/storage.js" defer></script>
-  <script src="js/app.js" defer></script>
+  <script src="js/snow.js?v=7" defer></script>
+  <script src="js/audio.js?v=7" defer></script>
+  <script src="js/storage.js?v=7" defer></script>
+  <script src="js/app.js?v=7" defer></script>
 </body>
 </html>

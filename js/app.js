@@ -1,31 +1,40 @@
 /**
  * =========================================================================
  * CÂY THÔNG GIÁNG SINH & HỘP QUÀ TƯƠNG TÁC — LOGIC ỨNG DỤNG CHÍNH
- * Gồm:
- *  1. Khởi tạo bầu trời sao & tải cây thông từ URL hoặc bản nháp localStorage
- *  2. Điều khiển Nhạc nền, Hiệu ứng SFX & Tuyết rơi
- *  3. Chuỗi tương tác 5 bước mở hộp quà & đọc lá thư (ảnh, video, audio)
- *  4. Trình tạo "Tạo cây thông của tôi": thêm/sửa/xóa/xem trước hộp quà & chia sẻ link
  * =========================================================================
  */
 (function () {
   "use strict";
 
+  const INSPIRATION_WISHES = [
+    "Chúc bạn một mùa Giáng sinh thật bình yên, ấm áp bên gia đình và những người thương yêu. Mong năm mới mang đến cho bạn thật nhiều sức khỏe và niềm vui!",
+    "Giữa đêm đông se lạnh, mong ánh đèn ấm của cây thông này sẽ gửi đến bạn thật nhiều năng lượng tích cực và những điều bất ngờ dịu dàng nhất.",
+    "Cảm ơn bạn vì đã luôn hiện diện và làm cho năm vừa qua trở nên thật đáng nhớ. Chúc mọi ước mơ ấp ủ của bạn sẽ sớm thành hiện thực!",
+    "Chúc bạn có một buổi tối Giáng sinh thật thư giãn bên tách cacao nóng, nghe bản nhạc mình thích và mỉm cười thật nhiều nhé!"
+  ];
+
   let activeTree = null;
-  let builderTree = null;
   let openedGiftIds = new Set();
 
   // Trạng thái sân khấu mở quà hiện tại
   let currentGift = null;
   let currentSourceBtn = null;
   let toastTimer = null;
+  let openLetterTimer = null;
 
-  // Trạng thái form đang thêm hay sửa hộp quà
+  // Trạng thái trình soạn thảo 3 bước
+  let currentComposerStep = 1;
   let editingGiftId = null;
-  let draftMedia = { image: "", video: "", audio: "" };
+  let draftPhotoItems = []; // [{ src, x, y, w }]
+  let selectedPhotoIndex = -1;
+  let draftStickers = ["🎄", "✨"];
+  let draftVideo = "";
+  let draftAudio = "";
+  let inspirationIndex = 0;
+  let createTreeMode = "new";
 
   // =========================================================================
-  // 1. TIỆN ÍCH CHUNG & THÔNG BÁO TOAST
+  // 1. TIỆN ÍCH CHUNG & BẦU TRỜI SAO
   // =========================================================================
   function showToast(message, durationMs = 3400) {
     const toast = document.getElementById("toastBanner");
@@ -36,10 +45,6 @@
     toastTimer = window.setTimeout(() => {
       toast.classList.add("hidden");
     }, durationMs);
-  }
-
-  function cloneTree(tree) {
-    return JSON.parse(JSON.stringify(tree));
   }
 
   function initStars() {
@@ -61,45 +66,52 @@
     container.appendChild(frag);
   }
 
-  // Phân tích link YouTube / Vimeo để nhúng an toàn khi có video URL
   function getEmbedVideoUrl(url) {
     const clean = (url || "").trim();
     if (!clean) return null;
-
-    // YouTube watch?v=, youtu.be/, shorts/
     const ytMatch = clean.match(
       /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/
     );
-    if (ytMatch) {
-      return `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`;
-    }
-
-    // Vimeo
+    if (ytMatch) return `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`;
     const vimeoMatch = clean.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-    if (vimeoMatch) {
-      return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
-    }
-
+    if (vimeoMatch) return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
     return null;
   }
 
+  function isCurrentUserTreeOwner() {
+    if (!activeTree) return false;
+    if (new URLSearchParams(window.location.search).get("guest") === "1") {
+      return false;
+    }
+    return window.TreeStorage.isTreeOwned(activeTree.treeId);
+  }
+
   // =========================================================================
-  // 2. RENDER CÂY THÔNG & CÁC HỘP QUÀ DƯỚI GỐC CÂY
+  // 2. RENDER CÂY THÔNG, QUYỀN CHỦ CÂY & CÁC HỘP QUÀ DƯỚI GỐC CÂY
   // =========================================================================
   function renderActiveTree() {
     if (!activeTree) return;
+
     const ownerEl = document.getElementById("ownerNameDisplay");
     const greetingEl = document.getElementById("treeGreetingDisplay");
     const hintEl = document.getElementById("giftCountHint");
+    const ownerActionsBar = document.getElementById("ownerActionsBar");
     const container = document.getElementById("giftsContainer");
+
+    const isOwner = isCurrentUserTreeOwner();
 
     if (ownerEl) ownerEl.textContent = activeTree.owner;
     if (greetingEl) greetingEl.textContent = activeTree.greeting;
+    ownerActionsBar?.classList.toggle("hidden", !isOwner);
+
     if (hintEl) {
-      hintEl.textContent =
-        activeTree.gifts.length > 0
-          ? `Hiện có ${activeTree.gifts.length} hộp quà dưới gốc cây — hãy chạm vào hộp quà mang tên bạn!`
-          : "Cây thông chưa có hộp quà nào. Hãy bấm 'Tạo cây thông của tôi' để thêm quà nhé!";
+      if (activeTree.gifts.length > 0) {
+        hintEl.textContent = `Hiện có ${activeTree.gifts.length} hộp quà dưới gốc cây — hãy chạm vào hộp quà mang tên bạn!`;
+      } else if (isOwner) {
+        hintEl.textContent = "Cây thông của bạn vừa được tạo! Hãy bấm '🎁 Tạo hộp quà' để thêm món quà đầu tiên.";
+      } else {
+        hintEl.textContent = "Cây thông này hiện chưa có hộp quà nào.";
+      }
     }
 
     window.HolidayAudio?.setCustomBgTrack(activeTree.bgMusic || "");
@@ -138,7 +150,7 @@
   }
 
   // =========================================================================
-  // 3. CHUỖI TƯƠNG TÁC MỞ HỘP QUÀ & ĐỌC LÁ THƯ (5 BƯỚC BẮT BUỘC)
+  // 3. CHUỖI TƯƠNG TÁC MỞ HỘP QUÀ & ĐỌC LÁ THƯ (5 BƯỚC + NỀN TRẮNG PHÓNG TO)
   // =========================================================================
   const stageOverlay = document.getElementById("giftStageOverlay");
   const centerGiftWrap = document.getElementById("centerGiftWrap");
@@ -152,6 +164,8 @@
   const letterDetailCard = document.getElementById("letterDetailCard");
 
   function stopStageMediaPlayback() {
+    window.HolidayAudio?.stopLetterPreset();
+
     const audioEl = document.getElementById("letterAudio");
     if (audioEl) {
       audioEl.pause();
@@ -164,8 +178,6 @@
       videoWrap.innerHTML = "";
     }
   }
-
-  let openLetterTimer = null;
 
   function resetStageVisuals() {
     if (openLetterTimer) {
@@ -183,7 +195,6 @@
     letterDetailCard?.classList.add("hidden");
   }
 
-  // BƯỚC 1 & BƯỚC 2: Nhấn hộp quà -> bay lại gần trung tâm, làm mờ nền & hỏi xác nhận
   function startGiftFlow(gift, sourceBtn) {
     if (!gift || !stageOverlay) return;
     currentGift = gift;
@@ -201,7 +212,6 @@
     }
 
     stageOverlay.classList.remove("hidden");
-    // Kích hoạt lại animation bay tới trung tâm
     void centerGiftWrap?.offsetWidth;
     centerGiftWrap?.classList.add("is-zooming-in");
 
@@ -209,7 +219,6 @@
     confirmOpenBtn?.focus();
   }
 
-  // BƯỚC 3: "Đây không phải quà của tôi, trả lại" -> thông báo dễ thương & bay về gốc cây
   function handleReturnGift() {
     if (!currentGift || !stageOverlay) return;
     const recipientName = currentGift.recipient;
@@ -234,7 +243,6 @@
     }, 460);
   }
 
-  // BƯỚC 4: "Là quà của tôi, hãy mở ra" -> bật nắp hộp & đưa lá thư lên
   function handleConfirmOpenGift() {
     if (!currentGift) return;
     window.HolidayAudio?.playPopOpen();
@@ -246,7 +254,6 @@
     risingLetterBtn?.focus();
   }
 
-  // BƯỚC 5: Nhấn vào lá thư -> mở nắp phong bì, rút tờ thư và phóng to lá thư nền trắng
   function handleOpenLetter() {
     if (!currentGift || !letterDetailCard) return;
     if (risingLetterBtn?.classList.contains("is-opening")) return;
@@ -259,61 +266,113 @@
     risingLetterBtn?.classList.add("is-opening");
     letterPrompt?.classList.add("hidden");
 
+    letterDetailCard.setAttribute("data-theme", currentGift.theme || "classic");
+    letterDetailCard.setAttribute("data-font", currentGift.font || "sans");
+    letterDetailCard.setAttribute("data-align", currentGift.align || "left");
+
+    const stickersBar = document.getElementById("letterStickersTop");
+    if (stickersBar) {
+      stickersBar.innerHTML = "";
+      (currentGift.stickers || []).forEach((s) => {
+        const span = document.createElement("span");
+        span.textContent = s;
+        stickersBar.appendChild(span);
+      });
+    }
+
     document.getElementById("letterRecipientName").textContent = currentGift.recipient;
     document.getElementById("letterTitle").textContent = currentGift.title;
     document.getElementById("letterBody").textContent = currentGift.message;
-    document.getElementById("letterFromName").textContent = activeTree?.owner || "Người tặng";
+
+    const senderDisplay = currentGift.hideSender
+      ? "Một người bí mật"
+      : (currentGift.senderName || activeTree?.owner || "Người tặng");
+    document.getElementById("letterFromName").textContent = senderDisplay;
 
     renderLetterMedia(currentGift);
 
-    // Chờ nắp phong bì mở ra (360ms) rồi thu hộp quà lại và phóng to lá thư nền trắng lên
     openLetterTimer = window.setTimeout(() => {
       openLetterTimer = null;
       centerGiftWrap?.classList.add("is-receded");
       letterDetailCard.classList.remove("hidden");
       document.getElementById("closeLetterBtn")?.focus();
+
+      if (currentGift?.audio?.startsWith("preset:")) {
+        const started = window.HolidayAudio?.startLetterPreset(currentGift.audio);
+        const togglePresetBtn = document.getElementById("toggleLetterPresetAudioBtn");
+        if (togglePresetBtn) {
+          togglePresetBtn.textContent = started ? "⏸ Tạm dừng giai điệu" : "▶ Nghe giai điệu thư";
+        }
+      }
     }, 360);
   }
 
-  // Render an toàn ảnh / video / audio — chỉ hiển thị phần nào có dữ liệu
   function renderLetterMedia(gift) {
     const mediaStack = document.getElementById("letterMediaStack");
-    const imgWrap = document.getElementById("letterImageWrap");
-    const imgEl = document.getElementById("letterImage");
+    const freePhotosEl = document.getElementById("letterFreePhotos");
     const videoWrap = document.getElementById("letterVideoWrap");
     const audioWrap = document.getElementById("letterAudioWrap");
+    const audioTitle = document.getElementById("letterAudioTitle");
+    const togglePresetBtn = document.getElementById("toggleLetterPresetAudioBtn");
     const audioEl = document.getElementById("letterAudio");
 
-    let hasAnyMedia = false;
+    let hasExtraMedia = false;
 
-    // 1) Hình ảnh
-    if (gift.image && gift.image.trim()) {
-      hasAnyMedia = true;
-      imgWrap?.classList.remove("hidden");
-      if (imgEl) {
-        imgEl.classList.remove("hidden");
-        imgWrap.querySelector(".media-fallback-note")?.remove();
-        imgEl.onerror = () => {
-          imgEl.classList.add("hidden");
-          if (!imgWrap.querySelector(".media-fallback-note")) {
+    // 1) Ảnh tự do vị trí & kích thước nằm ngay trong tờ giấy trắng
+    if (freePhotosEl) {
+      freePhotosEl.innerHTML = "";
+      const items = Array.isArray(gift.photoItems) ? gift.photoItems : [];
+      if (items.length > 0) {
+        freePhotosEl.classList.remove("hidden");
+
+        const syncOpenedPhotosLayout = () => {
+          const w = Math.max(240, freePhotosEl.clientWidth || 580);
+          let maxBottom = 210;
+          freePhotosEl.querySelectorAll(".letter-free-photo-view").forEach((box, idx) => {
+            const p = items[idx];
+            if (!p) return;
+            box.style.top = `${Math.round((p.y / 100) * w)}px`;
+            const bottom = box.offsetTop + box.offsetHeight + 16;
+            if (bottom > maxBottom) maxBottom = bottom;
+          });
+          freePhotosEl.style.height = `${Math.ceil(maxBottom)}px`;
+        };
+
+        items.forEach((p) => {
+          const box = document.createElement("figure");
+          box.className = "letter-free-photo-view";
+          box.style.left = `${p.x}%`;
+          box.style.width = `${p.w}%`;
+
+          const img = document.createElement("img");
+          img.alt = "Hình ảnh kỷ niệm trong lá thư Giáng sinh";
+          img.loading = "lazy";
+          img.onload = syncOpenedPhotosLayout;
+          img.onerror = () => {
+            img.remove();
             const note = document.createElement("p");
             note.className = "media-fallback-note";
-            note.textContent = "Không tải được hình ảnh từ đường dẫn đính kèm.";
-            imgWrap.appendChild(note);
-          }
-        };
-        imgEl.src = gift.image.trim();
+            note.textContent = "Không tải được ảnh";
+            box.appendChild(note);
+            syncOpenedPhotosLayout();
+          };
+          img.src = p.src;
+          box.appendChild(img);
+          freePhotosEl.appendChild(box);
+        });
+
+        window.requestAnimationFrame(syncOpenedPhotosLayout);
+      } else {
+        freePhotosEl.classList.add("hidden");
+        freePhotosEl.style.height = "";
       }
-    } else {
-      imgWrap?.classList.add("hidden");
-      if (imgEl) imgEl.removeAttribute("src");
     }
 
-    // 2) Video (hỗ trợ YouTube/Vimeo embed hoặc MP4/WebM/data URI)
+    // 2) Video
     if (videoWrap) {
       videoWrap.innerHTML = "";
       if (gift.video && gift.video.trim()) {
-        hasAnyMedia = true;
+        hasExtraMedia = true;
         videoWrap.classList.remove("hidden");
         const videoSrc = gift.video.trim();
         const embedUrl = getEmbedVideoUrl(videoSrc);
@@ -346,28 +405,47 @@
       }
     }
 
-    // 3) Âm thanh riêng
-    if (gift.audio && gift.audio.trim() && audioEl && audioWrap) {
-      hasAnyMedia = true;
+    // 3) Nhạc riêng cho lá thư
+    if (gift.audio && gift.audio.trim() && audioWrap) {
+      hasExtraMedia = true;
       audioWrap.classList.remove("hidden");
       audioWrap.querySelector(".media-fallback-note")?.remove();
-      audioEl.classList.remove("hidden");
-      audioEl.onerror = () => {
-        audioEl.classList.add("hidden");
-        if (!audioWrap.querySelector(".media-fallback-note")) {
-          const note = document.createElement("p");
-          note.className = "media-fallback-note";
-          note.textContent = "Không tải được đoạn âm thanh đính kèm.";
-          audioWrap.appendChild(note);
+
+      const audioVal = gift.audio.trim();
+      if (audioVal.startsWith("preset:")) {
+        const names = {
+          "preset:jingle": "Jingle Bells (Hộp nhạc)",
+          "preset:silent": "Silent Night (Dịu êm)",
+          "preset:wish": "We Wish You a Merry Christmas"
+        };
+        if (audioTitle) audioTitle.textContent = `🎵 Nhạc riêng: ${names[audioVal] || "Giai điệu Giáng sinh"}`;
+        audioEl?.classList.add("hidden");
+        audioEl?.removeAttribute("src");
+        togglePresetBtn?.classList.remove("hidden");
+      } else {
+        if (audioTitle) audioTitle.textContent = "🎧 Nhạc / lời nhắn thoại riêng cho lá thư";
+        togglePresetBtn?.classList.add("hidden");
+        if (audioEl) {
+          audioEl.classList.remove("hidden");
+          audioEl.onerror = () => {
+            audioEl.classList.add("hidden");
+            if (!audioWrap.querySelector(".media-fallback-note")) {
+              const note = document.createElement("p");
+              note.className = "media-fallback-note";
+              note.textContent = "Không tải được đoạn âm thanh đính kèm.";
+              audioWrap.appendChild(note);
+            }
+          };
+          audioEl.src = audioVal;
         }
-      };
-      audioEl.src = gift.audio.trim();
+      }
     } else {
       audioWrap?.classList.add("hidden");
+      togglePresetBtn?.classList.add("hidden");
       audioEl?.removeAttribute("src");
     }
 
-    mediaStack?.classList.toggle("hidden", !hasAnyMedia);
+    mediaStack?.classList.toggle("hidden", !hasExtraMedia);
   }
 
   function closeLetterAndReturn() {
@@ -387,7 +465,17 @@
     risingLetterBtn?.addEventListener("click", handleOpenLetter);
     document.getElementById("closeLetterBtn")?.addEventListener("click", closeLetterAndReturn);
 
-    // Đóng an toàn bằng phím Escape khi đang xem xác nhận hoặc thư
+    document.getElementById("toggleLetterPresetAudioBtn")?.addEventListener("click", (e) => {
+      const btn = e.currentTarget;
+      if (window.HolidayAudio?.isLetterPresetPlaying()) {
+        window.HolidayAudio.stopLetterPreset();
+        btn.textContent = "▶ Nghe giai điệu thư";
+      } else if (currentGift?.audio?.startsWith("preset:")) {
+        window.HolidayAudio?.startLetterPreset(currentGift.audio);
+        btn.textContent = "⏸ Tạm dừng giai điệu";
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (stageOverlay && !stageOverlay.classList.contains("hidden")) {
@@ -401,21 +489,143 @@
   }
 
   // =========================================================================
-  // 4. TRÌNH TẠO CÂY THÔNG & HỘP QUÀ ("TẠO CÂY THÔNG CỦA TÔI")
+  // 4. MODAL "TẠO CÂY THÔNG CỦA TÔI" (NHẬP TÊN CÂY THÔNG & LỜI NHẮN CHUNG)
   // =========================================================================
-  function initTreeBuilder() {
-    const builderModal = document.getElementById("builderModal");
-    const openBuilderBtn = document.getElementById("openBuilderBtn");
-    const closeBuilderBtn = document.getElementById("closeBuilderBtn");
+  function initCreateTreeModal() {
+    const modal = document.getElementById("createTreeModal");
+    const modalTitle = document.getElementById("createTreeModalTitle");
+    const confirmBtn = document.getElementById("confirmCreateTreeBtn");
+    const form = document.getElementById("createTreeForm");
+    const nameInput = document.getElementById("createTreeName");
+    const greetingInput = document.getElementById("createTreeGreeting");
+    const musicInput = document.getElementById("createTreeMusicUrl");
+    const musicFileInput = document.getElementById("createTreeMusicFile");
+    const musicStatus = document.getElementById("createTreeMusicStatus");
+    let draftTreeBgMusic = "";
 
-    const ownerInput = document.getElementById("builderOwner");
-    const greetingInput = document.getElementById("builderGreeting");
-    const bgMusicUrlInput = document.getElementById("builderMusicUrl");
-    const bgMusicFileInput = document.getElementById("builderMusicFile");
-    const bgMusicStatus = document.getElementById("builderMusicStatus");
+    function openCreateModal(mode) {
+      createTreeMode = mode;
+      if (mode === "edit" && activeTree) {
+        if (modalTitle) modalTitle.textContent = "Chỉnh Sửa Tên & Lời Nhắn";
+        if (confirmBtn) confirmBtn.textContent = "💾 Lưu thay đổi";
+        nameInput.value = activeTree.owner || "";
+        greetingInput.value = activeTree.greeting || "";
+        draftTreeBgMusic = activeTree.bgMusic || "";
+        if (draftTreeBgMusic.startsWith("data:")) {
+          musicInput.value = "";
+          if (musicStatus) musicStatus.textContent = "Đang dùng file nhạc nền tải lên từ máy.";
+        } else {
+          musicInput.value = draftTreeBgMusic;
+          if (musicStatus) musicStatus.textContent = draftTreeBgMusic ? "Đang dùng link nhạc nền riêng." : "";
+        }
+      } else {
+        if (modalTitle) modalTitle.textContent = "Tạo Cây Thông Của Tôi";
+        if (confirmBtn) confirmBtn.textContent = "🎄 Xác nhận tạo cây thông";
+        nameInput.value = "";
+        greetingInput.value = "";
+        musicInput.value = "";
+        draftTreeBgMusic = "";
+        if (musicStatus) musicStatus.textContent = "";
+      }
+      if (musicFileInput) musicFileInput.value = "";
+      modal?.classList.remove("hidden");
+      nameInput?.focus();
+    }
+
+    musicInput?.addEventListener("input", () => {
+      draftTreeBgMusic = musicInput.value.trim();
+      if (musicStatus) {
+        musicStatus.textContent = draftTreeBgMusic ? "Đang dùng link nhạc nền riêng." : "";
+      }
+    });
+
+    musicFileInput?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        draftTreeBgMusic = await window.TreeStorage.readFileAsDataUrl(file);
+        musicInput.value = "";
+        if (musicStatus) {
+          musicStatus.textContent = `Đã tải file nhạc "${file.name}" (${Math.round(file.size / 1024)} KB).`;
+        }
+      } catch (_) {
+        if (musicStatus) musicStatus.textContent = "Không thể đọc file nhạc này.";
+      }
+    });
+
+    const closeModal = () => modal?.classList.add("hidden");
+
+    document.getElementById("openCreateTreeBtn")?.addEventListener("click", () => openCreateModal("new"));
+    document.getElementById("editTreeInfoBtn")?.addEventListener("click", () => openCreateModal("edit"));
+    document.getElementById("closeCreateTreeBtn")?.addEventListener("click", closeModal);
+    document.getElementById("cancelCreateTreeBtn")?.addEventListener("click", closeModal);
+    modal?.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    form?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const treeName = nameInput.value.trim();
+      const greeting = greetingInput.value.trim();
+      const bgMusic = musicInput.value.trim() || draftTreeBgMusic || "";
+
+      if (!treeName || !greeting) {
+        showToast("Vui lòng nhập đầy đủ Tên cây thông và Lời nhắn chung!");
+        return;
+      }
+
+      if (createTreeMode === "edit" && activeTree) {
+        activeTree.owner = treeName;
+        activeTree.greeting = greeting;
+        activeTree.bgMusic = bgMusic;
+        window.TreeStorage.saveDraft(activeTree);
+        renderActiveTree();
+        closeModal();
+        showToast("Đã cập nhật thông tin cây thông!");
+        return;
+      }
+
+      const newTreeId = window.TreeStorage.generateTreeId();
+      activeTree = {
+        treeId: newTreeId,
+        owner: treeName,
+        greeting,
+        bgMusic,
+        gifts: []
+      };
+      openedGiftIds.clear();
+      window.TreeStorage.markTreeAsOwned(newTreeId);
+      window.TreeStorage.saveDraft(activeTree);
+
+      try {
+        if (window.location.hash) {
+          window.history.replaceState({}, "", window.location.pathname + window.location.search);
+        }
+      } catch (_) {}
+
+      renderActiveTree();
+      closeModal();
+      showToast(`Đã tạo "${treeName}"! Bây giờ bạn có thể bấm "Tạo hộp quà" nhé 🎄`);
+    });
+  }
+
+  // =========================================================================
+  // 5. COMPOSER SOẠN THƯ 3 BƯỚC + KÉO THẢ VỊ TRÍ & KÍCH THƯỚC ẢNH TỰ DO
+  // =========================================================================
+  function initGiftDesignerModal() {
+    const modal = document.getElementById("giftDesignerModal");
+    const openBtn = document.getElementById("openGiftDesignerBtn");
+    const closeBtn = document.getElementById("closeGiftDesignerBtn");
+    const backBtn = document.getElementById("composerBackBtn");
+
+    const step1El = document.getElementById("composerStep1");
+    const step2El = document.getElementById("composerStep2");
+    const step3El = document.getElementById("composerStep3");
+    const stepLabelEl = document.getElementById("composerStepLabel");
+    const stepBars = document.querySelectorAll("[data-step-bar]");
+    const recipientHeadingEl = document.getElementById("composerRecipientHeading");
 
     const giftForm = document.getElementById("giftEditorForm");
-    const giftFormHeading = document.getElementById("giftFormHeading");
     const resetGiftFormBtn = document.getElementById("resetGiftFormBtn");
     const saveGiftBtn = document.getElementById("saveGiftBtn");
 
@@ -423,54 +633,286 @@
     const colorSelect = document.getElementById("giftColor");
     const titleInput = document.getElementById("giftTitle");
     const messageInput = document.getElementById("giftMessage");
+    const senderNameInput = document.getElementById("giftSenderName");
+    const hideSenderCheckbox = document.getElementById("giftHideSender");
+    const charCountEl = document.getElementById("giftCharCount");
+    const step1PhotoCountEl = document.getElementById("step1PhotoCount");
+    const step1AudioLabelEl = document.getElementById("step1AudioLabel");
 
-    const imgUrlInput = document.getElementById("giftImageUrl");
-    const imgFileInput = document.getElementById("giftImageFile");
+    const themeSelect = document.getElementById("letterThemeSelect");
+    const fontSelect = document.getElementById("letterFontSelect");
+    const alignSelect = document.getElementById("letterAlignSelect");
+    const stickerButtons = document.querySelectorAll("#stickerPicker .sticker-chip");
+
+    const paperStage = document.getElementById("interactivePaperStage");
+    const previewStickers = document.getElementById("previewStickers");
+    const previewRecipient = document.getElementById("previewRecipient");
+    const previewTitle = document.getElementById("previewTitle");
+    const previewMessage = document.getElementById("previewMessage");
+    const previewSender = document.getElementById("previewSender");
+    const freePhotosLayer = document.getElementById("freePhotosEditorLayer");
+
+    const imgUrlInput = document.getElementById("giftImageUrlInput");
+    const imgFileInput = document.getElementById("giftImageFileInput");
     const imgStatus = document.getElementById("giftImageStatus");
 
     const vidUrlInput = document.getElementById("giftVideoUrl");
     const vidFileInput = document.getElementById("giftVideoFile");
     const vidStatus = document.getElementById("giftVideoStatus");
 
+    const musicPresetSelect = document.getElementById("giftMusicPreset");
     const audUrlInput = document.getElementById("giftAudioUrl");
     const audFileInput = document.getElementById("giftAudioFile");
+    const audPreviewEl = document.getElementById("draftAudioPreview");
     const audStatus = document.getElementById("giftAudioStatus");
 
     const giftListEl = document.getElementById("builderGiftList");
     const giftCountEl = document.getElementById("builderGiftCount");
     const giftEmptyEl = document.getElementById("builderGiftEmpty");
 
-    const shareWarningBox = document.getElementById("shareWarningBox");
-    const shareUrlOutput = document.getElementById("shareUrlOutput");
-    const shareFeedback = document.getElementById("shareFeedback");
+    function goToStep(stepNum) {
+      currentComposerStep = Math.min(3, Math.max(1, stepNum));
+      step1El?.classList.toggle("hidden", currentComposerStep !== 1);
+      step2El?.classList.toggle("hidden", currentComposerStep !== 2);
+      step3El?.classList.toggle("hidden", currentComposerStep !== 3);
 
-    function syncBuilderHeaderFields() {
-      ownerInput.value = builderTree.owner || "";
-      greetingInput.value = builderTree.greeting || "";
-      const bg = builderTree.bgMusic || "";
-      if (bg.startsWith("data:")) {
-        bgMusicUrlInput.value = "";
-        bgMusicStatus.textContent = "Đang dùng file nhạc nền chọn từ máy.";
-      } else {
-        bgMusicUrlInput.value = bg;
-        bgMusicStatus.textContent = bg ? "Đang dùng link nhạc nền riêng." : "Mặc định: Nhạc hộp nhạc Giáng sinh Web Audio.";
+      if (stepLabelEl) stepLabelEl.textContent = `${currentComposerStep} / 3`;
+      stepBars.forEach((bar) => {
+        const idx = Number(bar.getAttribute("data-step-bar"));
+        bar.classList.toggle("is-active", idx <= currentComposerStep);
+      });
+
+      if (currentComposerStep === 2) {
+        updateStagePreview();
+        renderFreePhotosEditor();
       }
     }
 
-    function persistDraft() {
-      window.TreeStorage.saveDraft(builderTree);
+    function syncStep1Meta() {
+      const rec = recipientInput.value.trim();
+      if (recipientHeadingEl) recipientHeadingEl.textContent = rec || "bạn thân";
+      if (charCountEl) charCountEl.textContent = `${messageInput.value.length}/1000`;
+      if (step1PhotoCountEl) step1PhotoCountEl.textContent = String(draftPhotoItems.length);
+
+      if (step1AudioLabelEl) {
+        const audioVal = audUrlInput.value.trim() || musicPresetSelect.value || draftAudio;
+        step1AudioLabelEl.textContent = audioVal
+          ? "Đã chọn nhạc / âm thanh riêng ✓"
+          : "Thêm lời nhắn thoại / nhạc riêng";
+      }
+    }
+
+    function updateStagePreview() {
+      if (!paperStage) return;
+      paperStage.setAttribute("data-theme", themeSelect.value);
+      paperStage.setAttribute("data-font", fontSelect.value);
+      paperStage.setAttribute("data-align", alignSelect.value);
+
+      if (previewRecipient) previewRecipient.textContent = recipientInput.value.trim() || "Người nhận";
+      if (previewTitle) previewTitle.textContent = titleInput.value.trim() || "Tiêu đề lá thư";
+      if (previewMessage) {
+        previewMessage.textContent = messageInput.value.trim() || "Nội dung lời chúc sẽ hiện tại đây...";
+      }
+      if (previewSender) {
+        previewSender.textContent = hideSenderCheckbox.checked
+          ? "Một người bí mật"
+          : (senderNameInput.value.trim() || activeTree?.owner || "Tên của bạn");
+      }
+
+      if (previewStickers) {
+        previewStickers.innerHTML = "";
+        draftStickers.forEach((s) => {
+          const span = document.createElement("span");
+          span.textContent = s;
+          previewStickers.appendChild(span);
+        });
+      }
+    }
+
+    // Render các ảnh có thể kéo thả vị trí & kích thước tự do trên lá thư trắng
+    function syncEditorLayerHeight() {
+      if (!freePhotosLayer) return;
+      const w = Math.max(240, freePhotosLayer.clientWidth || 640);
+      let maxBottom = 220;
+      freePhotosLayer.querySelectorAll(".free-photo-item").forEach((card, idx) => {
+        const item = draftPhotoItems[idx];
+        if (!item) return;
+        card.style.top = `${Math.round((item.y / 100) * w)}px`;
+        const bottom = card.offsetTop + card.offsetHeight + 18;
+        if (bottom > maxBottom) maxBottom = bottom;
+      });
+      freePhotosLayer.style.height = `${Math.ceil(maxBottom)}px`;
+    }
+
+    function renderFreePhotosEditor() {
+      if (!freePhotosLayer) return;
+      freePhotosLayer.innerHTML = "";
+      const layerWidth = Math.max(240, freePhotosLayer.clientWidth || 640);
+
+      draftPhotoItems.forEach((item, index) => {
+        const card = document.createElement("div");
+        card.className = "free-photo-item";
+        if (index === selectedPhotoIndex) card.classList.add("is-selected");
+        card.style.left = `${item.x}%`;
+        card.style.top = `${Math.round((item.y / 100) * layerWidth)}px`;
+        card.style.width = `${item.w}%`;
+        card.setAttribute("data-photo-idx", String(index));
+
+        const img = document.createElement("img");
+        img.src = item.src;
+        img.alt = `Ảnh trang trí ${index + 1}`;
+        img.draggable = false;
+        img.onload = syncEditorLayerHeight;
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "free-photo-remove";
+        removeBtn.textContent = "×";
+        removeBtn.setAttribute("aria-label", `Xóa ảnh ${index + 1}`);
+        removeBtn.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+        removeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          draftPhotoItems.splice(index, 1);
+          selectedPhotoIndex = -1;
+          syncStep1Meta();
+          renderFreePhotosEditor();
+        });
+
+        const resizeHandle = document.createElement("div");
+        resizeHandle.className = "free-photo-resize";
+        resizeHandle.textContent = "↘";
+        resizeHandle.title = "Kéo để đổi kích thước ảnh";
+        resizeHandle.setAttribute("aria-label", `Thay đổi kích thước ảnh ${index + 1}`);
+
+        // Xử lý kéo thả đổi kích thước tự do
+        resizeHandle.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          selectedPhotoIndex = index;
+          const layerRect = freePhotosLayer.getBoundingClientRect();
+          const startX = e.clientX;
+          const startW = item.w;
+
+          const onMove = (moveEvent) => {
+            const deltaPct = ((moveEvent.clientX - startX) / Math.max(1, layerRect.width)) * 100;
+            const maxAllowedW = Math.max(18, 98 - item.x);
+            item.w = Math.round(Math.min(maxAllowedW, Math.max(16, startW + deltaPct)) * 10) / 10;
+            card.style.width = `${item.w}%`;
+            syncEditorLayerHeight();
+          };
+
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            renderFreePhotosEditor();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+
+        // Xử lý kéo thả đổi vị trí tự do (tọa độ % theo bề rộng tờ giấy để không lệch khi phóng to/thu nhỏ)
+        card.addEventListener("pointerdown", (e) => {
+          if (e.target === removeBtn || e.target === resizeHandle) return;
+          e.preventDefault();
+          selectedPhotoIndex = index;
+          freePhotosLayer.querySelectorAll(".free-photo-item").forEach((el) => el.classList.remove("is-selected"));
+          card.classList.add("is-selected");
+
+          const layerRect = freePhotosLayer.getBoundingClientRect();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origX = item.x;
+          const origY = item.y;
+
+          const onMove = (moveEvent) => {
+            const dxPct = ((moveEvent.clientX - startX) / Math.max(1, layerRect.width)) * 100;
+            const dyPct = ((moveEvent.clientY - startY) / Math.max(1, layerRect.width)) * 100;
+            item.x = Math.round(Math.min(Math.max(0, 98 - item.w), Math.max(0, origX + dxPct)) * 10) / 10;
+            item.y = Math.round(Math.min(120, Math.max(0, origY + dyPct)) * 10) / 10;
+            card.style.left = `${item.x}%`;
+            card.style.top = `${Math.round((item.y / 100) * layerRect.width)}px`;
+            syncEditorLayerHeight();
+          };
+
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            renderFreePhotosEditor();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+
+        card.appendChild(img);
+        card.appendChild(removeBtn);
+        card.appendChild(resizeHandle);
+        freePhotosLayer.appendChild(card);
+      });
+
+      window.requestAnimationFrame(syncEditorLayerHeight);
+      if (imgStatus) {
+        imgStatus.textContent =
+          draftPhotoItems.length > 0
+            ? `Đang có ${draftPhotoItems.length} ảnh — kéo ảnh để dời vị trí, kéo góc ↘ để đổi kích thước tự do.`
+            : "Mẹo: Tải ảnh lên rồi kéo đổi vị trí và kéo góc ↘ để chỉnh kích thước tự do trên lá thư.";
+      }
+    }
+
+    function syncDraftAudioPreview(src) {
+      if (!audPreviewEl) return;
+      if (src && !src.startsWith("preset:")) {
+        audPreviewEl.src = src;
+        audPreviewEl.classList.remove("hidden");
+      } else {
+        audPreviewEl.pause();
+        audPreviewEl.removeAttribute("src");
+        audPreviewEl.classList.add("hidden");
+      }
+    }
+
+    function syncStickerChips() {
+      stickerButtons.forEach((btn) => {
+        const val = btn.getAttribute("data-sticker");
+        btn.classList.toggle("is-selected", draftStickers.includes(val));
+      });
+    }
+
+    function addPhotoSrc(src) {
+      const idx = draftPhotoItems.length;
+      draftPhotoItems.push({
+        src,
+        x: Math.min(58, 6 + (idx * 28) % 56),
+        y: Math.min(56, 6 + Math.floor(idx / 2) * 34),
+        w: 36
+      });
+      selectedPhotoIndex = draftPhotoItems.length - 1;
+      syncStep1Meta();
+      renderFreePhotosEditor();
     }
 
     function resetGiftForm() {
       editingGiftId = null;
       giftForm.reset();
-      draftMedia = { image: "", video: "", audio: "" };
-      imgStatus.textContent = "";
+      draftPhotoItems = [];
+      selectedPhotoIndex = -1;
+      draftStickers = ["🎄", "✨"];
+      draftVideo = "";
+      draftAudio = "";
+      if (senderNameInput && activeTree?.owner) {
+        senderNameInput.value = activeTree.owner;
+      }
       vidStatus.textContent = "";
       audStatus.textContent = "";
-      giftFormHeading.textContent = "2. Thêm hộp quà mới dưới gốc cây";
-      saveGiftBtn.textContent = "+ Thêm hộp quà vào cây thông";
+      syncDraftAudioPreview("");
+      saveGiftBtn.textContent = "🎁 Lưu hộp quà vào cây thông";
       resetGiftFormBtn.classList.add("hidden");
+      syncStickerChips();
+      syncStep1Meta();
+      updateStagePreview();
+      renderFreePhotosEditor();
+      goToStep(1);
     }
 
     function populateGiftFormForEdit(gift) {
@@ -479,35 +921,59 @@
       colorSelect.value = gift.color || "crimson";
       titleInput.value = gift.title;
       messageInput.value = gift.message;
+      senderNameInput.value = gift.senderName || activeTree?.owner || "";
+      hideSenderCheckbox.checked = Boolean(gift.hideSender);
 
-      draftMedia = {
-        image: gift.image || "",
-        video: gift.video || "",
-        audio: gift.audio || ""
-      };
+      themeSelect.value = gift.theme || "classic";
+      fontSelect.value = gift.font || "sans";
+      alignSelect.value = gift.align || "left";
+      draftStickers = Array.isArray(gift.stickers) ? [...gift.stickers] : [];
+      draftPhotoItems = Array.isArray(gift.photoItems)
+        ? gift.photoItems.map((p) => ({ ...p }))
+        : [];
+      selectedPhotoIndex = draftPhotoItems.length > 0 ? 0 : -1;
 
-      imgUrlInput.value = gift.image && !gift.image.startsWith("data:") ? gift.image : "";
-      imgStatus.textContent = gift.image?.startsWith("data:") ? "Đang giữ ảnh tải lên từ máy." : "";
-
+      draftVideo = gift.video || "";
       vidUrlInput.value = gift.video && !gift.video.startsWith("data:") ? gift.video : "";
       vidStatus.textContent = gift.video?.startsWith("data:") ? "Đang giữ video tải lên từ máy." : "";
 
-      audUrlInput.value = gift.audio && !gift.audio.startsWith("data:") ? gift.audio : "";
-      audStatus.textContent = gift.audio?.startsWith("data:") ? "Đang giữ âm thanh tải lên từ máy." : "";
+      draftAudio = gift.audio || "";
+      if (draftAudio.startsWith("preset:")) {
+        musicPresetSelect.value = draftAudio;
+        audUrlInput.value = "";
+        audStatus.textContent = "Đang chọn giai điệu hộp nhạc có sẵn.";
+        syncDraftAudioPreview("");
+      } else if (draftAudio.startsWith("data:")) {
+        musicPresetSelect.value = "";
+        audUrlInput.value = "";
+        audStatus.textContent = "Đang giữ file nhạc tải lên từ máy.";
+        syncDraftAudioPreview(draftAudio);
+      } else {
+        musicPresetSelect.value = "";
+        audUrlInput.value = draftAudio;
+        audStatus.textContent = draftAudio ? "Đang dùng link nhạc riêng." : "";
+        syncDraftAudioPreview(draftAudio);
+      }
 
-      giftFormHeading.textContent = `2. Đang sửa hộp quà của "${gift.recipient}"`;
-      saveGiftBtn.textContent = "Lưu thay đổi hộp quà";
+      saveGiftBtn.textContent = "💾 Lưu thay đổi hộp quà";
       resetGiftFormBtn.classList.remove("hidden");
+
+      syncStickerChips();
+      syncStep1Meta();
+      updateStagePreview();
+      renderFreePhotosEditor();
+      goToStep(1);
       recipientInput.focus();
     }
 
     function renderBuilderGiftList() {
+      if (!activeTree) return;
       giftListEl.innerHTML = "";
-      giftCountEl.textContent = String(builderTree.gifts.length);
-      giftEmptyEl.classList.toggle("hidden", builderTree.gifts.length > 0);
+      giftCountEl.textContent = String(activeTree.gifts.length);
+      giftEmptyEl.classList.toggle("hidden", activeTree.gifts.length > 0);
 
       const frag = document.createDocumentFragment();
-      builderTree.gifts.forEach((gift) => {
+      activeTree.gifts.forEach((gift) => {
         const li = document.createElement("li");
         li.className = "builder-gift-item";
 
@@ -518,15 +984,12 @@
         titleStrong.textContent = `🎁 ${gift.recipient} — ${gift.title}`;
 
         const attachments = [];
-        if (gift.image) attachments.push("Ảnh");
+        if (gift.photoItems?.length) attachments.push(`${gift.photoItems.length} ảnh`);
         if (gift.video) attachments.push("Video");
-        if (gift.audio) attachments.push("Âm thanh");
+        if (gift.audio) attachments.push("Nhạc riêng");
 
         const metaSpan = document.createElement("span");
-        metaSpan.textContent =
-          attachments.length > 0
-            ? `Đính kèm: ${attachments.join(", ")}`
-            : "Chỉ gồm lá thư chúc";
+        metaSpan.textContent = attachments.length ? `Đính kèm: ${attachments.join(", ")}` : "Thư giấy trắng kẻ ngang";
 
         info.appendChild(titleStrong);
         info.appendChild(metaSpan);
@@ -539,9 +1002,7 @@
         previewBtn.className = "btn-mini";
         previewBtn.textContent = "Xem trước";
         previewBtn.addEventListener("click", () => {
-          builderModal.classList.add("hidden");
-          activeTree = cloneTree(builderTree);
-          renderActiveTree();
+          modal.classList.add("hidden");
           const btnOnTree = document.querySelector(`[data-gift-id="${gift.id}"]`);
           startGiftFlow(gift, btnOnTree);
         });
@@ -557,10 +1018,11 @@
         delBtn.className = "btn-mini danger";
         delBtn.textContent = "Xóa";
         delBtn.addEventListener("click", () => {
-          builderTree.gifts = builderTree.gifts.filter((item) => item.id !== gift.id);
+          activeTree.gifts = activeTree.gifts.filter((item) => item.id !== gift.id);
           if (editingGiftId === gift.id) resetGiftForm();
-          persistDraft();
+          window.TreeStorage.saveDraft(activeTree);
           renderBuilderGiftList();
+          renderActiveTree();
           showToast(`Đã xóa hộp quà của ${gift.recipient}.`);
         });
 
@@ -576,224 +1038,280 @@
       giftListEl.appendChild(frag);
     }
 
-    // Đồng bộ cài đặt cây thông
-    ownerInput.addEventListener("input", () => {
-      builderTree.owner = ownerInput.value.trim() || "Bạn thân mến";
-      persistDraft();
-    });
+    // Các nút chuyển bước 1 <-> 2 <-> 3
+    function validateStep1AndGo(nextStep) {
+      if (!recipientInput.value.trim() || !messageInput.value.trim()) {
+        showToast("Hãy nhập tên người nhận và viết lời chúc ấm áp trước nhé!");
+        recipientInput.value.trim() ? messageInput.focus() : recipientInput.focus();
+        return;
+      }
+      if (!titleInput.value.trim()) {
+        titleInput.value = `Lời chúc Giáng sinh gửi ${recipientInput.value.trim()}`;
+      }
+      goToStep(nextStep);
+    }
 
-    greetingInput.addEventListener("input", () => {
-      builderTree.greeting =
-        greetingInput.value.trim() ||
-        "Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!";
-      persistDraft();
-    });
+    document.getElementById("toStep2Btn")?.addEventListener("click", () => validateStep1AndGo(2));
+    document.getElementById("jumpToStep2Btn")?.addEventListener("click", () => validateStep1AndGo(2));
+    document.getElementById("jumpToStep3Btn")?.addEventListener("click", () => validateStep1AndGo(3));
+    document.getElementById("backToStep1Btn")?.addEventListener("click", () => goToStep(1));
+    document.getElementById("toStep3Btn")?.addEventListener("click", () => goToStep(3));
+    document.getElementById("backToStep2Btn")?.addEventListener("click", () => goToStep(2));
 
-    bgMusicUrlInput.addEventListener("input", () => {
-      builderTree.bgMusic = bgMusicUrlInput.value.trim();
-      bgMusicStatus.textContent = builderTree.bgMusic
-        ? "Đang dùng link nhạc nền riêng."
-        : "Mặc định: Nhạc hộp nhạc Giáng sinh Web Audio.";
-      persistDraft();
-    });
-
-    bgMusicFileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        builderTree.bgMusic = await window.TreeStorage.readFileAsDataUrl(file);
-        bgMusicUrlInput.value = "";
-        bgMusicStatus.textContent = `Đã chọn file nhạc "${file.name}" (${Math.round(file.size / 1024)} KB).`;
-        persistDraft();
-      } catch (_) {
-        bgMusicStatus.textContent = "Không thể đọc file nhạc này.";
+    backBtn?.addEventListener("click", () => {
+      if (currentComposerStep > 1) {
+        goToStep(currentComposerStep - 1);
+      } else {
+        modal?.classList.add("hidden");
       }
     });
 
-    // Chọn ảnh / video / audio cho từng lá thư
-    imgUrlInput.addEventListener("input", () => {
-      draftMedia.image = imgUrlInput.value.trim();
-      if (draftMedia.image) imgStatus.textContent = "Đang dùng link ảnh ngoài.";
+    // Tìm cảm hứng viết lời chúc
+    document.getElementById("inspireWishBtn")?.addEventListener("click", () => {
+      messageInput.value = INSPIRATION_WISHES[inspirationIndex % INSPIRATION_WISHES.length];
+      inspirationIndex += 1;
+      syncStep1Meta();
+      updateStagePreview();
     });
 
-    imgFileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      imgStatus.textContent = "Đang tối ưu kích thước ảnh...";
-      try {
-        draftMedia.image = await window.TreeStorage.compressImageFile(file);
-        imgUrlInput.value = "";
-        imgStatus.textContent = `Đã nạp ảnh "${file.name}" (đã nén nhẹ để chia sẻ mượt hơn).`;
-      } catch (_) {
-        imgStatus.textContent = "Không thể đọc file ảnh này.";
+    [recipientInput, titleInput, messageInput, senderNameInput].forEach((el) => {
+      el?.addEventListener("input", () => {
+        syncStep1Meta();
+        updateStagePreview();
+      });
+    });
+
+    hideSenderCheckbox?.addEventListener("change", updateStagePreview);
+    [themeSelect, fontSelect, alignSelect].forEach((el) => {
+      el?.addEventListener("change", updateStagePreview);
+    });
+
+    stickerButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sticker = btn.getAttribute("data-sticker");
+        if (draftStickers.includes(sticker)) {
+          draftStickers = draftStickers.filter((s) => s !== sticker);
+        } else {
+          draftStickers.push(sticker);
+        }
+        syncStickerChips();
+        updateStagePreview();
+      });
+    });
+
+    // Thêm ảnh (URL hoặc tải file từ máy) -> đưa lên lá thư kéo thả tự do
+    document.getElementById("addImageUrlBtn")?.addEventListener("click", () => {
+      const url = imgUrlInput.value.trim();
+      if (!url) return;
+      addPhotoSrc(url);
+      imgUrlInput.value = "";
+    });
+
+    imgFileInput?.addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+      if (imgStatus) imgStatus.textContent = "Đang tối ưu kích thước ảnh...";
+      for (const file of files) {
+        try {
+          const dataUrl = await window.TreeStorage.compressImageFile(file);
+          addPhotoSrc(dataUrl);
+        } catch (_) {}
       }
+      imgFileInput.value = "";
     });
 
-    vidUrlInput.addEventListener("input", () => {
-      draftMedia.video = vidUrlInput.value.trim();
-      if (draftMedia.video) vidStatus.textContent = "Đang dùng link video ngoài.";
+    // Video
+    vidUrlInput?.addEventListener("input", () => {
+      draftVideo = vidUrlInput.value.trim();
+      if (draftVideo) vidStatus.textContent = "Đang dùng link video ngoài.";
     });
 
-    vidFileInput.addEventListener("change", async (e) => {
+    vidFileInput?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        draftMedia.video = await window.TreeStorage.readFileAsDataUrl(file);
+        draftVideo = await window.TreeStorage.readFileAsDataUrl(file);
         vidUrlInput.value = "";
         vidStatus.textContent =
           file.size > 150000
-            ? `Đã nạp video "${file.name}" (${Math.round(file.size / 1024)} KB). Lưu ý: file lớn vượt giới hạn URL sẽ chỉ dùng được khi test cục bộ, nên ưu tiên link YouTube/MP4 khi chia sẻ.`
+            ? `Đã nạp video "${file.name}" (${Math.round(file.size / 1024)} KB). Lưu ý: file lớn vượt giới hạn URL khi chia sẻ cho máy khác.`
             : `Đã nạp video "${file.name}".`;
       } catch (_) {
         vidStatus.textContent = "Không thể đọc file video này.";
       }
     });
 
-    audUrlInput.addEventListener("input", () => {
-      draftMedia.audio = audUrlInput.value.trim();
-      if (audMediaHasValue()) audStatus.textContent = "Đang dùng link âm thanh ngoài.";
+    // Nhạc riêng cho lá thư
+    musicPresetSelect?.addEventListener("change", () => {
+      if (musicPresetSelect.value) {
+        draftAudio = musicPresetSelect.value;
+        audUrlInput.value = "";
+        syncDraftAudioPreview("");
+        audStatus.textContent = "Đã chọn giai điệu Giáng sinh có sẵn cho lá thư.";
+      } else if (!audUrlInput.value.trim()) {
+        draftAudio = "";
+        syncDraftAudioPreview("");
+        audStatus.textContent = "";
+      }
+      syncStep1Meta();
     });
 
-    function audMediaHasValue() {
-      return Boolean(draftMedia.audio);
-    }
+    audUrlInput?.addEventListener("input", () => {
+      const val = audUrlInput.value.trim();
+      if (val) {
+        musicPresetSelect.value = "";
+        draftAudio = val;
+        syncDraftAudioPreview(val);
+        audStatus.textContent = "Đang dùng link nhạc riêng cho lá thư.";
+      } else if (!musicPresetSelect.value) {
+        draftAudio = "";
+        syncDraftAudioPreview("");
+        audStatus.textContent = "";
+      }
+      syncStep1Meta();
+    });
 
-    audFileInput.addEventListener("change", async (e) => {
+    audFileInput?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        draftMedia.audio = await window.TreeStorage.readFileAsDataUrl(file);
+        draftAudio = await window.TreeStorage.readFileAsDataUrl(file);
+        musicPresetSelect.value = "";
         audUrlInput.value = "";
-        audStatus.textContent = `Đã nạp file âm thanh "${file.name}" (${Math.round(file.size / 1024)} KB).`;
+        syncDraftAudioPreview(draftAudio);
+        audStatus.textContent = `Đã tải file nhạc "${file.name}" (${Math.round(file.size / 1024)} KB).`;
+        syncStep1Meta();
       } catch (_) {
         audStatus.textContent = "Không thể đọc file âm thanh này.";
       }
     });
 
-    resetGiftFormBtn.addEventListener("click", resetGiftForm);
+    resetGiftFormBtn?.addEventListener("click", resetGiftForm);
 
-    giftForm.addEventListener("submit", (e) => {
+    giftForm?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const recipient = recipientInput.value.trim();
-      const title = titleInput.value.trim();
-      const message = messageInput.value.trim();
-      if (!recipient || !title || !message) {
-        showToast("Vui lòng nhập đầy đủ Tên người nhận, Tiêu đề và Nội dung thư!");
+      if (!isCurrentUserTreeOwner()) {
+        showToast("Chỉ chủ cây thông mới có thể thêm hộp quà!");
         return;
       }
+
+      const recipient = recipientInput.value.trim();
+      const message = messageInput.value.trim();
+      const title = titleInput.value.trim() || `Lời chúc Giáng sinh gửi ${recipient}`;
+
+      if (!recipient || !message) {
+        goToStep(1);
+        showToast("Vui lòng nhập Tên người nhận và Nội dung lời chúc!");
+        return;
+      }
+
+      if (imgUrlInput?.value.trim()) {
+        addPhotoSrc(imgUrlInput.value.trim());
+        imgUrlInput.value = "";
+      }
+
+      const finalAudio = audUrlInput.value.trim() || musicPresetSelect.value || draftAudio || "";
 
       const giftPayload = {
         id: editingGiftId || `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         recipient,
+        senderName: senderNameInput.value.trim(),
+        hideSender: Boolean(hideSenderCheckbox.checked),
         color: colorSelect.value,
         title,
         message,
-        image: imgUrlInput.value.trim() || draftMedia.image || "",
-        video: vidUrlInput.value.trim() || draftMedia.video || "",
-        audio: audUrlInput.value.trim() || draftMedia.audio || ""
+        theme: themeSelect.value,
+        font: fontSelect.value,
+        align: alignSelect.value,
+        stickers: [...draftStickers],
+        photoItems: draftPhotoItems.map((p) => ({ ...p })),
+        video: vidUrlInput.value.trim() || draftVideo || "",
+        audio: finalAudio
       };
 
       if (editingGiftId) {
-        builderTree.gifts = builderTree.gifts.map((g) => (g.id === editingGiftId ? giftPayload : g));
+        activeTree.gifts = activeTree.gifts.map((g) => (g.id === editingGiftId ? giftPayload : g));
         showToast(`Đã cập nhật hộp quà cho ${recipient}!`);
       } else {
-        builderTree.gifts.push(giftPayload);
-        showToast(`Đã thêm hộp quà cho ${recipient} dưới gốc cây!`);
+        activeTree.gifts.push(giftPayload);
+        showToast(`Đã thêm hộp quà cho ${recipient} dưới gốc cây! 🎁`);
       }
 
-      persistDraft();
+      window.TreeStorage.saveDraft(activeTree);
       renderBuilderGiftList();
-      resetGiftForm();
-    });
-
-    // Khôi phục cây mẫu thử
-    document.getElementById("restoreSampleBtn")?.addEventListener("click", () => {
-      builderTree = window.TreeStorage.getDefaultTree();
-      persistDraft();
-      syncBuilderHeaderFields();
-      renderBuilderGiftList();
-      resetGiftForm();
-      shareWarningBox.classList.add("hidden");
-      shareUrlOutput.value = "";
-      shareFeedback.textContent = "Đã khôi phục cây thông mẫu.";
-    });
-
-    // Tạo link chia sẻ
-    document.getElementById("generateShareBtn")?.addEventListener("click", async () => {
-      builderTree.owner = ownerInput.value.trim() || "Bạn thân mến";
-      builderTree.greeting =
-        greetingInput.value.trim() ||
-        "Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!";
-      persistDraft();
-
-      const result = await window.TreeStorage.buildShareUrl(builderTree);
-      shareUrlOutput.value = result.url;
-
-      if (result.warning) {
-        shareWarningBox.textContent = result.warning;
-        shareWarningBox.classList.remove("hidden");
-      } else {
-        shareWarningBox.classList.add("hidden");
-      }
-
-      shareFeedback.textContent = result.isLocalOnly
-        ? "Đã tạo link cục bộ (test trên trình duyệt này)."
-        : "Đã đóng gói cây thông thành đường link chia sẻ!";
-    });
-
-    // Sao chép link
-    document.getElementById("copyShareBtn")?.addEventListener("click", async () => {
-      if (!shareUrlOutput.value) {
-        document.getElementById("generateShareBtn")?.click();
-        return;
-      }
-      try {
-        if (navigator.clipboard && window.isSecureContext) {
-          await navigator.clipboard.writeText(shareUrlOutput.value);
-        } else {
-          shareUrlOutput.select();
-          document.execCommand("copy");
-        }
-        shareFeedback.textContent = "Đã sao chép link chia sẻ vào bộ nhớ tạm!";
-        showToast("Đã sao chép đường link cây thông! 🎄");
-      } catch (_) {
-        shareFeedback.textContent = "Hãy bôi đen và sao chép đường link ở ô bên cạnh nhé.";
-      }
-    });
-
-    // Xem cây thông đang tạo ngay trên màn hình chính
-    document.getElementById("previewTreeBtn")?.addEventListener("click", () => {
-      builderTree.owner = ownerInput.value.trim() || "Bạn thân mến";
-      builderTree.greeting =
-        greetingInput.value.trim() ||
-        "Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!";
-      persistDraft();
-      activeTree = cloneTree(builderTree);
-      openedGiftIds.clear();
       renderActiveTree();
-      builderModal.classList.add("hidden");
-      showToast("Đã hiển thị cây thông của bạn!");
+      resetGiftForm();
     });
 
-    openBuilderBtn?.addEventListener("click", () => {
-      syncBuilderHeaderFields();
-      renderBuilderGiftList();
-      builderModal.classList.remove("hidden");
-    });
-
-    closeBuilderBtn?.addEventListener("click", () => {
-      builderModal.classList.add("hidden");
-    });
-
-    builderModal?.addEventListener("click", (e) => {
-      if (e.target === builderModal) {
-        builderModal.classList.add("hidden");
+    openBtn?.addEventListener("click", () => {
+      if (!isCurrentUserTreeOwner()) return;
+      if (!editingGiftId && senderNameInput && !senderNameInput.value) {
+        senderNameInput.value = activeTree?.owner || "";
       }
+      renderBuilderGiftList();
+      syncStickerChips();
+      syncStep1Meta();
+      updateStagePreview();
+      renderFreePhotosEditor();
+      goToStep(1);
+      modal?.classList.remove("hidden");
+    });
+
+    closeBtn?.addEventListener("click", () => modal?.classList.add("hidden"));
+    modal?.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.add("hidden");
     });
   }
 
   // =========================================================================
-  // 5. ĐIỀU KHIỂN NHẠC NỀN, HIỆU ỨNG ÂM THANH & TUYẾT RƠI
+  // 6. MODAL CHIA SẺ CÂY THÔNG (DÀNH CHO CHỦ CÂY THÔNG)
+  // =========================================================================
+  function initShareModal() {
+    const shareModal = document.getElementById("shareModal");
+    const warningBox = document.getElementById("shareWarningBox");
+    const urlOutput = document.getElementById("shareUrlOutput");
+    const feedback = document.getElementById("shareFeedback");
+
+    document.getElementById("openShareModalBtn")?.addEventListener("click", async () => {
+      if (!isCurrentUserTreeOwner() || !activeTree) return;
+      shareModal?.classList.remove("hidden");
+      feedback.textContent = "";
+
+      const result = await window.TreeStorage.buildShareUrl(activeTree);
+      urlOutput.value = result.url;
+
+      if (result.warning) {
+        warningBox.textContent = result.warning;
+        warningBox.classList.remove("hidden");
+      } else {
+        warningBox.classList.add("hidden");
+      }
+    });
+
+    document.getElementById("copyShareBtn")?.addEventListener("click", async () => {
+      if (!urlOutput.value) return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(urlOutput.value);
+        } else {
+          urlOutput.select();
+          document.execCommand("copy");
+        }
+        feedback.textContent = "Đã sao chép đường link cây thông vào bộ nhớ tạm!";
+        showToast("Đã sao chép link chia sẻ cây thông! 🎄");
+      } catch (_) {
+        feedback.textContent = "Hãy bôi đen và sao chép đường link ở ô bên trên nhé.";
+      }
+    });
+
+    document.getElementById("closeShareModalBtn")?.addEventListener("click", () => shareModal?.classList.add("hidden"));
+    shareModal?.addEventListener("click", (e) => {
+      if (e.target === shareModal) shareModal.classList.add("hidden");
+    });
+  }
+
+  // =========================================================================
+  // 7. ĐIỀU KHIỂN NHẠC (MẶC ĐỊNH BẬT), SFX & TUYẾT RƠI
   // =========================================================================
   function initAudioAndSnowControls() {
     const musicBtn = document.getElementById("toggleMusicBtn");
@@ -807,6 +1325,9 @@
       const textEl = btn.querySelector(".ctrl-text");
       if (textEl) textEl.textContent = active ? onText : offText;
     }
+
+    window.HolidayAudio?.setupDefaultMusicAutoUnlock();
+    updateButtonLabel(musicBtn, true, "Nhạc: Bật", "Nhạc: Tắt");
 
     musicBtn?.addEventListener("click", () => {
       const playing = window.HolidayAudio?.toggleMusic();
@@ -830,28 +1351,27 @@
   }
 
   // =========================================================================
-  // 6. KHỞI CHẠY ỨNG DỤNG
+  // 8. KHỞI CHẠY ỨNG DỤNG
   // =========================================================================
   document.addEventListener("DOMContentLoaded", async () => {
     initStars();
     initAudioAndSnowControls();
     initGiftStageEvents();
+    initCreateTreeModal();
+    initGiftDesignerModal();
+    initShareModal();
 
     const loadedFromUrl = await window.TreeStorage.loadTreeFromUrl();
     const savedDraft = window.TreeStorage.loadDraft();
 
     if (loadedFromUrl && loadedFromUrl.tree) {
       activeTree = loadedFromUrl.tree;
-      builderTree = savedDraft || cloneTree(window.TreeStorage.getDefaultTree());
     } else if (savedDraft) {
       activeTree = savedDraft;
-      builderTree = cloneTree(savedDraft);
     } else {
       activeTree = window.TreeStorage.getDefaultTree();
-      builderTree = cloneTree(activeTree);
     }
 
     renderActiveTree();
-    initTreeBuilder();
   });
 })();

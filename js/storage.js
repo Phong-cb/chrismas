@@ -1,18 +1,24 @@
 /**
  * =========================================================================
- * LƯU TRỮ, MÃ HÓA CÂY THÔNG VÀO URL (HASH/DEFLATE) & LOCALSTORAGE DRAFT
+ * LƯU TRỮ, QUYỀN CHỦ CÂY THÔNG, MÃ HÓA URL & BẢN NHÁP LOCALSTORAGE
  * =========================================================================
  */
 (function () {
   "use strict";
 
-  const DRAFT_KEY = "xmas_tree_draft_v2";
-  const LOCAL_TREES_KEY = "xmas_local_trees_v2";
+  const DRAFT_KEY = "xmas_tree_draft_v3";
+  const OWNED_TREES_KEY = "xmas_owned_trees_v3";
+  const LOCAL_TREES_KEY = "xmas_local_trees_v3";
   const SAFE_URL_LIMIT = 14000;
+
+  function generateTreeId() {
+    return `tree_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
 
   function getDefaultTree() {
     return {
-      owner: "Ngôi Nhà Mùa Đông",
+      treeId: "tree_demo_default",
+      owner: "Cây Thông Ngôi Nhà Mùa Đông",
       greeting: "Đêm tuyết an lành — hãy chọn hộp quà mang tên bạn dưới gốc cây nhé!",
       bgMusic: "",
       gifts: [
@@ -23,7 +29,11 @@
           title: "Chúc Minh một mùa Giáng sinh rực rỡ!",
           message:
             "Cảm ơn Minh đã luôn đồng hành cùng mọi người suốt một năm qua. Chúc bạn một mùa lễ hội thật ấm áp, tràn ngập tiếng cười bên gia đình và sớm đạt được mọi dự định trong năm mới!",
-          image: "",
+          theme: "festive-red",
+          font: "serif",
+          align: "left",
+          stickers: ["🎄", "⭐"],
+          images: [],
           video: "",
           audio: ""
         },
@@ -34,9 +44,13 @@
           title: "Gửi Lan chút hơi ấm giữa đêm tuyết",
           message:
             "Chúc Lan luôn giữ được sự dịu dàng, bình yên và nguồn năng lượng tích cực như ánh đèn vàng trên cây thông này. Mong những điều tốt đẹp nhất sẽ gõ cửa nhà bạn mùa Giáng sinh này!",
-          image: "",
+          theme: "pine-gold",
+          font: "sans",
+          align: "left",
+          stickers: ["❄️", "🕯️"],
+          images: [],
           video: "",
-          audio: ""
+          audio: "preset:silent"
         },
         {
           id: "gift_phong",
@@ -45,11 +59,61 @@
           title: "Hộp quà may mắn dành cho Phong",
           message:
             "Một năm bận rộn sắp khép lại rồi. Hãy tự thưởng cho mình một buổi tối thật thư giãn, một tách cacao nóng và thật nhiều niềm vui bất ngờ nhé!",
-          image: "",
+          theme: "classic",
+          font: "sans",
+          align: "left",
+          stickers: ["🎁", "✨"],
+          images: [],
           video: "",
           audio: ""
         }
       ]
+    };
+  }
+
+  function sanitizeGift(g, idx) {
+    // Tương thích ngược nếu dữ liệu cũ dùng `images` hoặc `image`
+    let photoItems = [];
+    if (Array.isArray(g.photoItems)) {
+      photoItems = g.photoItems
+        .filter((p) => p && typeof p === "object" && String(p.src || "").trim())
+        .map((p, pIdx) => ({
+          src: String(p.src).trim(),
+          x: Math.min(82, Math.max(0, Number(p.x ?? (6 + (pIdx * 24) % 58)))),
+          y: Math.min(82, Math.max(0, Number(p.y ?? (6 + (pIdx * 16) % 52)))),
+          w: Math.min(92, Math.max(18, Number(p.w ?? 38)))
+        }));
+    } else {
+      const legacyImgs = Array.isArray(g.images)
+        ? g.images.map((s) => String(s || "").trim()).filter(Boolean)
+        : (g.image && String(g.image).trim() ? [String(g.image).trim()] : []);
+      photoItems = legacyImgs.map((src, pIdx) => ({
+        src,
+        x: 6 + ((pIdx * 34) % 58),
+        y: 8 + Math.floor(pIdx / 2) * 38,
+        w: 38
+      }));
+    }
+
+    const stickers = Array.isArray(g.stickers)
+      ? g.stickers.map((s) => String(s)).slice(0, 10)
+      : [];
+
+    return {
+      id: String(g.id || `gift_${Date.now()}_${idx}`),
+      recipient: String(g.recipient || "Bạn thân mến").slice(0, 60),
+      senderName: String(g.senderName || "").slice(0, 60),
+      hideSender: Boolean(g.hideSender),
+      color: ["crimson", "emerald", "gold", "royal", "berry"].includes(g.color) ? g.color : "crimson",
+      title: String(g.title || "Lời chúc Giáng sinh").slice(0, 120),
+      message: String(g.message || "").slice(0, 1500),
+      theme: ["classic", "festive-red", "pine-gold", "snow-frost"].includes(g.theme) ? g.theme : "classic",
+      font: ["sans", "serif", "script"].includes(g.font) ? g.font : "sans",
+      align: g.align === "center" ? "center" : "left",
+      stickers,
+      photoItems,
+      video: String(g.video || ""),
+      audio: String(g.audio || "")
     };
   }
 
@@ -60,24 +124,45 @@
     const gifts = Array.isArray(raw.gifts)
       ? raw.gifts
           .filter((g) => g && typeof g === "object" && (g.recipient || g.title || g.message))
-          .map((g, idx) => ({
-            id: String(g.id || `gift_${Date.now()}_${idx}`),
-            recipient: String(g.recipient || "Bạn thân mến").slice(0, 60),
-            color: ["crimson", "emerald", "gold", "royal", "berry"].includes(g.color) ? g.color : "crimson",
-            title: String(g.title || "Lời chúc Giáng sinh").slice(0, 120),
-            message: String(g.message || "").slice(0, 1500),
-            image: String(g.image || ""),
-            video: String(g.video || ""),
-            audio: String(g.audio || "")
-          }))
+          .map((g, idx) => sanitizeGift(g, idx))
       : base.gifts;
 
     return {
+      treeId: String(raw.treeId || generateTreeId()),
       owner: String(raw.owner || base.owner).slice(0, 60),
       greeting: String(raw.greeting || base.greeting).slice(0, 180),
       bgMusic: String(raw.bgMusic || ""),
       gifts
     };
+  }
+
+  // Quản lý danh sách treeId thuộc quyền sở hữu của người dùng hiện tại
+  function getOwnedTreeIds() {
+    try {
+      const raw = window.localStorage.getItem(OWNED_TREES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function markTreeAsOwned(treeId) {
+    if (!treeId || treeId === "tree_demo_default") return;
+    try {
+      const list = getOwnedTreeIds();
+      if (!list.includes(treeId)) {
+        list.push(treeId);
+        window.localStorage.setItem(OWNED_TREES_KEY, JSON.stringify(list));
+      }
+    } catch (_) {
+      // Bỏ qua nếu private mode chặn storage
+    }
+  }
+
+  function isTreeOwned(treeId) {
+    if (!treeId || treeId === "tree_demo_default") return false;
+    return getOwnedTreeIds().includes(treeId);
   }
 
   function bytesToBase64Url(bytes) {
@@ -114,7 +199,6 @@
     return new Uint8Array(buf);
   }
 
-  // Đóng gói cây thông thành URL chia sẻ (kèm kiểm tra giới hạn file đính kèm)
   async function buildShareUrl(tree) {
     const cleanTree = sanitizeTree(tree);
     const jsonStr = JSON.stringify(cleanTree);
@@ -143,7 +227,10 @@
     const hasLocalBinary =
       cleanTree.bgMusic.startsWith("data:") ||
       cleanTree.gifts.some(
-        (g) => g.image.startsWith("data:") || g.video.startsWith("data:") || g.audio.startsWith("data:")
+        (g) =>
+          g.photoItems.some((p) => p.src.startsWith("data:")) ||
+          g.video.startsWith("data:") ||
+          g.audio.startsWith("data:")
       );
 
     if (fullUrl.length <= SAFE_URL_LIMIT) {
@@ -156,17 +243,15 @@
       };
     }
 
-    // Nếu file đính kèm từ máy làm URL vượt ngưỡng an toàn: lưu cục bộ để test cùng trình duyệt + cảnh báo rõ
     const localId = `loc_${Date.now().toString(36)}`;
     saveLocalTreeById(localId, cleanTree);
 
-    // Tạo thêm bản gọn loại bỏ data: URI lớn hoặc cảnh báo người dùng
     baseUrl.hash = `local=${localId}`;
     return {
       url: baseUrl.toString(),
       isLocalOnly: true,
       warning:
-        "File ảnh/video/âm thanh bạn chọn từ máy quá lớn so với giới hạn độ dài URL (trình duyệt hoặc ứng dụng nhắn tin có thể cắt mất link). Link hiện tại đã lưu cục bộ để bạn test trên chính trình duyệt này; khi gửi cho bạn bè ở máy khác, hãy dùng link URL ngoài (ảnh/YouTube/MP3) hoặc file nhẹ hơn nhé!"
+        "File ảnh/video/âm thanh bạn chọn từ máy quá lớn so với giới hạn độ dài URL. Link hiện tại đã lưu cục bộ để test trên chính trình duyệt này; khi gửi cho bạn bè ở máy khác, hãy dùng link URL ngoài (ảnh/YouTube/MP3) hoặc ít ảnh nhẹ hơn nhé!"
     };
   }
 
@@ -187,9 +272,7 @@
           const text = new TextDecoder().decode(inflated);
           return { tree: sanitizeTree(JSON.parse(text)), source: "url" };
         }
-      } catch (_) {
-        // Bỏ qua nếu link hỏng
-      }
+      } catch (_) {}
     }
 
     if (dVal) {
@@ -197,9 +280,7 @@
         const bytes = base64UrlToBytes(dVal);
         const text = new TextDecoder().decode(bytes);
         return { tree: sanitizeTree(JSON.parse(text)), source: "url" };
-      } catch (_) {
-        // Bỏ qua nếu link hỏng
-      }
+      } catch (_) {}
     }
 
     if (localId) {
@@ -237,9 +318,7 @@
       const map = raw ? JSON.parse(raw) : {};
       map[id] = tree;
       window.localStorage.setItem(LOCAL_TREES_KEY, JSON.stringify(map));
-    } catch (_) {
-      // Nếu vượt dung lượng localStorage, bỏ qua nhẹ nhàng
-    }
+    } catch (_) {}
   }
 
   function loadLocalTreeById(id) {
@@ -253,8 +332,7 @@
     }
   }
 
-  // Nén nhẹ ảnh upload từ máy bằng Canvas để giữ dung lượng nhỏ gọn
-  function compressImageFile(file, maxWidth = 720, quality = 0.72) {
+  function compressImageFile(file, maxWidth = 640, quality = 0.7) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("Không đọc được file ảnh."));
@@ -288,8 +366,11 @@
   }
 
   window.TreeStorage = {
+    generateTreeId,
     getDefaultTree,
     sanitizeTree,
+    markTreeAsOwned,
+    isTreeOwned,
     buildShareUrl,
     loadTreeFromUrl,
     saveDraft,
