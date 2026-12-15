@@ -12,6 +12,7 @@
   const OWNED_TREES_KEY = "xmas_owned_trees_v3";
   const SAFE_URL_LIMIT = 14000;
   const MAX_CLOUD_DATA_URL_LEN = 950000; // ~700 KB binary sau base64 (< 1 MB giới hạn doc Firestore)
+  const MAX_SUPABASE_FILE_BYTES = 45 * 1024 * 1024; // 45 MB (giới hạn free Supabase Storage là 50 MB)
   const FBMEDIA_PREFIX = "fbmedia://";
 
   let serverAvailableCache = null;
@@ -662,6 +663,75 @@
     }
   }
 
+  async function uploadToSupabaseStorage(file, kind = "image") {
+    const cfg = window.APP_SUPABASE_CONFIG || {};
+    const baseUrl = String(cfg.url || "")
+      .trim()
+      .replace(/\/+$/, "")
+      .replace(/\/rest\/v1$/i, "");
+    const anonKey = String(cfg.anonKey || "").trim();
+    const bucket = String(cfg.bucket || "chrismas-media").trim();
+
+    if (!baseUrl || !anonKey) return "";
+
+    if (file.size > MAX_SUPABASE_FILE_BYTES) {
+      throw new Error("File vượt quá 45MB (giới hạn gói miễn phí Supabase Storage).");
+    }
+
+    const mime = String(file.type || "").toLowerCase();
+    let ext = (file.name && file.name.includes("."))
+      ? file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "")
+      : "";
+    if (!ext) {
+      if (mime.includes("png")) ext = "png";
+      else if (mime.includes("webp")) ext = "webp";
+      else if (mime.includes("gif")) ext = "gif";
+      else if (mime.includes("mpeg") || mime.includes("mp3")) ext = "mp3";
+      else if (mime.includes("ogg")) ext = "ogg";
+      else if (mime.includes("wav")) ext = "wav";
+      else if (mime.includes("mp4")) ext = "mp4";
+      else if (mime.includes("webm")) ext = "webm";
+      else ext = kind === "image" ? "jpg" : "bin";
+    }
+
+    const safeFolder = ["image", "audio", "video"].includes(kind) ? kind : "other";
+    const objectPath = `${safeFolder}/${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const uploadEndpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath}`;
+
+    const uploadHeaders = {
+      apikey: anonKey,
+      "Content-Type": file.type || "application/octet-stream",
+      "x-upsert": "true"
+    };
+    if (anonKey.startsWith("eyJ")) {
+      uploadHeaders.Authorization = `Bearer ${anonKey}`;
+    }
+
+    const res = await fetch(uploadEndpoint, {
+      method: "POST",
+      headers: uploadHeaders,
+      body: file
+    });
+
+    if (!res.ok) {
+      let errMsg = "";
+      try {
+        const errData = await res.json();
+        errMsg = errData?.message || errData?.error || "";
+      } catch (_) {}
+      const lower = String(errMsg).toLowerCase();
+      if (res.status === 404 || lower.includes("bucket not found")) {
+        throw new Error(`Chưa tạo bucket "${bucket}" trong Supabase Storage.`);
+      }
+      if (res.status === 403 || res.status === 401 || lower.includes("row-level security")) {
+        throw new Error(`Supabase Storage chưa mở Policy cho phép tải lên bucket "${bucket}".`);
+      }
+      throw new Error(errMsg || `Upload Supabase thất bại (HTTP ${res.status}).`);
+    }
+
+    return `${baseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${objectPath}`;
+  }
+
   async function uploadMediaFile(file, kind = "image") {
     // 1. Nếu có server.py local -> upload nhị phân qua /api/media
     if (await hasLocalServer()) {
@@ -681,12 +751,18 @@
       } catch (_) {}
     }
 
-    // 2. Chế độ Web Cloud (Vercel / Firestore) hoặc offline
+    // 2. Ưu tiên Supabase Storage nếu đã cấu hình url & anonKey trong js/config.js
+    const supCfg = window.APP_SUPABASE_CONFIG || {};
+    if (supCfg.url && supCfg.url.trim() && supCfg.anonKey && supCfg.anonKey.trim()) {
+      return uploadToSupabaseStorage(file, kind);
+    }
+
+    // 3. Dự phòng nén ảnh / Data URL cho Firestore hoặc offline
     if (kind === "image") {
       return compressImageFile(file, 680, 0.74);
     }
     if (file && file.size > 680 * 1024) {
-      throw new Error("File quá lớn (> 680KB) cho bản web miễn phí — hãy chọn file nhẹ hơn hoặc dán link URL!");
+      throw new Error("File quá lớn (> 680KB). Hãy điền Supabase Storage vào js/config.js hoặc dán link URL!");
     }
     return readFileAsDataUrl(file);
   }

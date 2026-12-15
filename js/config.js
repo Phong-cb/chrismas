@@ -12,3 +12,15 @@ window.APP_FIREBASE_CONFIG = {
   appId: "1:574286773452:web:8a2b7e02fdd8e7f0685669",
   measurementId: "G-MENJ2M0M3W"
 };
+
+/**
+ * =========================================================================
+ * CẤU HÌNH SUPABASE STORAGE (LƯU ẢNH, NHẠC, VIDEO MIỄN PHÍ CHO WEB VERCEL)
+ * Lấy tại: Supabase Dashboard -> Project Settings -> API (Project URL & anon public)
+ * =========================================================================
+ */
+window.APP_SUPABASE_CONFIG = {
+  url: "https://pmdhztjppjgvhnvghdjn.supabase.co",
+  anonKey: "sb_publishable_JwxQVqDi54TZbwka4EXmEg_7ycuZqPO",
+  bucket: "chrismas-tree"
+};
