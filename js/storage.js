@@ -229,14 +229,26 @@
     }
   }
 
+  function getAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    const authToken = window.AuthManager?.getToken?.() || "";
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+    return headers;
+  }
+
   async function createServerTree(tree) {
     if (!isHttpOrigin()) return null;
     try {
       const res = await fetch("/api/trees", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ tree: sanitizeTree(tree) })
       });
+      if (res.status === 401) {
+        return { authRequired: true };
+      }
       if (!res.ok) return null;
       const data = await res.json();
       if (data?.id && data?.ownerToken) {
@@ -253,19 +265,18 @@
     if (!isHttpOrigin() || !tree || tree.treeId === "tree_demo_default") return null;
 
     const token = getOwnerToken(tree.treeId);
-    if (!token) {
-      // Nếu là cây tạo từ bản cũ chưa có trên server, tự đẩy lên server ngay
-      const created = await createServerTree(tree);
-      return created ? created.tree : null;
+    const authToken = window.AuthManager?.getToken?.() || "";
+    if (!token && !authToken) {
+      return null;
     }
 
     try {
+      const headers = getAuthHeaders({ "Content-Type": "application/json" });
+      if (token) headers["X-Owner-Token"] = token;
+
       const res = await fetch(`/api/trees/${encodeURIComponent(tree.treeId)}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Owner-Token": token
-        },
+        headers,
         body: JSON.stringify({ tree: sanitizeTree(tree) })
       });
       if (!res.ok) return null;
@@ -273,6 +284,63 @@
       return data?.tree ? sanitizeTree(data.tree) : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  async function fetchMyTrees() {
+    if (!isHttpOrigin() || !window.AuthManager?.isLoggedIn?.()) return [];
+    try {
+      const res = await fetch("/api/my-trees", {
+        headers: getAuthHeaders(),
+        cache: "no-store"
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data?.trees) ? data.trees : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function fetchTreeById(treeId) {
+    if (!isHttpOrigin() || !treeId) return null;
+    const token = getOwnerToken(treeId);
+    try {
+      const headers = getAuthHeaders();
+      if (token) headers["X-Owner-Token"] = token;
+      const res = await fetch(`/api/trees/${encodeURIComponent(treeId)}`, {
+        headers,
+        cache: "no-store"
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.tree) {
+        serverAvailableCache = true;
+        return {
+          tree: sanitizeTree(data.tree),
+          source: "server",
+          isOwner: Boolean(data.isOwner)
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function deleteServerTree(treeId, confirmName) {
+    if (!isHttpOrigin() || !treeId) return { error: "Không kết nối được máy chủ." };
+    try {
+      const res = await fetch(`/api/trees/${encodeURIComponent(treeId)}`, {
+        method: "DELETE",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ confirmName })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { error: data?.error || "Không xóa được cây thông." };
+      }
+      return { ok: true };
+    } catch (_) {
+      return { error: "Lỗi kết nối máy chủ." };
     }
   }
 
@@ -432,25 +500,8 @@
         } catch (_) {}
       }
 
-      const token = getOwnerToken(serverTreeId);
-      try {
-        const headers = token ? { "X-Owner-Token": token } : {};
-        const res = await fetch(`/api/trees/${encodeURIComponent(serverTreeId)}`, {
-          headers,
-          cache: "no-store"
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.tree) {
-            serverAvailableCache = true;
-            return {
-              tree: sanitizeTree(data.tree),
-              source: "server",
-              isOwner: Boolean(data.isOwner)
-            };
-          }
-        }
-      } catch (_) {}
+      const loaded = await fetchTreeById(serverTreeId);
+      if (loaded) return loaded;
     }
 
     // 2. Tương thích ngược với link #z= hoặc #d=
@@ -539,6 +590,9 @@
     isTreeOwned,
     createServerTree,
     syncServerTree,
+    fetchMyTrees,
+    fetchTreeById,
+    deleteServerTree,
     uploadMediaFile,
     buildShareUrl,
     loadTreeFromUrl,

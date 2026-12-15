@@ -56,6 +56,7 @@
   let activeTree = null;
   let serverVerifiedOwner = null; // null = kiểm tra localStorage, true/false = phản hồi từ API server
   let openedGiftIds = new Set();
+  let pendingTreeCreation = null;
 
   // Trạng thái sân khấu mở quà hiện tại
   let currentGift = null;
@@ -89,6 +90,7 @@
       toast.classList.add("hidden");
     }, durationMs);
   }
+  window.showAppToast = showToast;
 
   function initStars() {
     const container = document.getElementById("twinklingStars");
@@ -648,39 +650,33 @@
       if (e.target === modal) closeModal();
     });
 
-    form?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const treeName = nameInput.value.trim();
-      const greeting = greetingInput.value.trim();
-      const bgMusic = musicInput.value.trim() || draftTreeBgMusic || "";
-
-      if (!treeName || !greeting) {
-        showToast("Vui lòng nhập đầy đủ Tên cây thông và Lời nhắn chung!");
-        return;
-      }
-
-      if (createTreeMode === "edit" && activeTree) {
-        activeTree.owner = treeName;
-        activeTree.greeting = greeting;
-        activeTree.bgMusic = bgMusic;
-        await persistAndSyncActiveTree();
-        renderActiveTree();
-        closeModal();
-        showToast("Đã cập nhật thông tin cây thông!");
-        return;
-      }
-
+    async function executeTreeCreation(treeDraft) {
       confirmBtn.disabled = true;
       const newTreeDraft = {
         treeId: window.TreeStorage.generateTreeId(),
-        owner: treeName,
-        greeting,
-        bgMusic,
+        owner: treeDraft.owner,
+        greeting: treeDraft.greeting,
+        bgMusic: treeDraft.bgMusic || "",
         gifts: []
       };
 
       const created = await window.TreeStorage.createServerTree(newTreeDraft);
       confirmBtn.disabled = false;
+
+      if (created && created.authRequired) {
+        pendingTreeCreation = treeDraft;
+        closeModal();
+        window.AuthManager?.openAuthModal({
+          pendingTree: true,
+          onSuccess: async () => {
+            if (!pendingTreeCreation) return;
+            const draft = pendingTreeCreation;
+            pendingTreeCreation = null;
+            await executeTreeCreation(draft);
+          }
+        });
+        return;
+      }
 
       if (created && created.tree) {
         activeTree = window.TreeStorage.sanitizeTree(created.tree);
@@ -706,7 +702,48 @@
 
       renderActiveTree();
       closeModal();
-      showToast(`Đã tạo "${treeName}"! Link của bạn đã sẵn sàng chia sẻ đa thiết bị 🎄`);
+      showToast(`Đã tạo "${treeDraft.owner}"! Link của bạn đã sẵn sàng chia sẻ đa thiết bị 🎄`);
+    }
+
+    form?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const treeName = nameInput.value.trim();
+      const greeting = greetingInput.value.trim();
+      const bgMusic = musicInput.value.trim() || draftTreeBgMusic || "";
+
+      if (!treeName || !greeting) {
+        showToast("Vui lòng nhập đầy đủ Tên cây thông và Lời nhắn chung!");
+        return;
+      }
+
+      if (createTreeMode === "edit" && activeTree) {
+        activeTree.owner = treeName;
+        activeTree.greeting = greeting;
+        activeTree.bgMusic = bgMusic;
+        await persistAndSyncActiveTree();
+        renderActiveTree();
+        closeModal();
+        showToast("Đã cập nhật thông tin cây thông!");
+        return;
+      }
+
+      // Chỉ tài khoản đã đăng nhập mới tạo được cây thông: nếu chưa đăng nhập -> giữ thông tin & bật pop-up đăng nhập
+      if (!window.AuthManager?.isLoggedIn()) {
+        pendingTreeCreation = { owner: treeName, greeting, bgMusic };
+        closeModal();
+        window.AuthManager?.openAuthModal({
+          pendingTree: true,
+          onSuccess: async () => {
+            if (!pendingTreeCreation) return;
+            const draft = pendingTreeCreation;
+            pendingTreeCreation = null;
+            await executeTreeCreation(draft);
+          }
+        });
+        return;
+      }
+
+      await executeTreeCreation({ owner: treeName, greeting, bgMusic });
     });
   }
 
@@ -1601,7 +1638,187 @@
   }
 
   // =========================================================================
-  // 7. ĐIỀU KHIỂN NHẠC (MẶC ĐỊNH BẬT), SFX & TUYẾT RƠI
+  // 7. DANH SÁCH CÂY THÔNG CỦA TÔI & XÓA XÁC NHẬN TÊN (KHÔNG PHÂN BIỆT HOA/THƯỜNG)
+  // =========================================================================
+  function initMyTreesModal() {
+    const modal = document.getElementById("myTreesModal");
+    const listEl = document.getElementById("myTreesList");
+    const countEl = document.getElementById("myTreesCount");
+    const emptyEl = document.getElementById("myTreesEmpty");
+
+    const delModal = document.getElementById("deleteTreeModal");
+    const delTargetNameEl = document.getElementById("deleteTargetTreeName");
+    const delInput = document.getElementById("deleteConfirmInput");
+    const delFeedback = document.getElementById("deleteTreeFeedback");
+    let targetDeleteTree = null;
+
+    async function refreshMyTrees() {
+      if (!listEl || !window.AuthManager?.isLoggedIn()) return;
+      listEl.innerHTML = "";
+      if (countEl) countEl.textContent = "...";
+      const trees = await window.TreeStorage.fetchMyTrees();
+
+      if (countEl) countEl.textContent = String(trees.length);
+      emptyEl?.classList.toggle("hidden", trees.length > 0);
+
+      const frag = document.createDocumentFragment();
+      trees.forEach((item) => {
+        const li = document.createElement("li");
+        li.className = "builder-gift-item";
+
+        const info = document.createElement("div");
+        info.className = "builder-gift-info";
+
+        const titleStrong = document.createElement("strong");
+        titleStrong.textContent = `🎄 ${item.owner}`;
+
+        const metaSpan = document.createElement("span");
+        metaSpan.textContent = `${item.giftCount} hộp quà • ${item.greeting}`;
+
+        info.appendChild(titleStrong);
+        info.appendChild(metaSpan);
+
+        const actions = document.createElement("div");
+        actions.className = "builder-gift-actions";
+
+        const openTreeBtn = document.createElement("button");
+        openTreeBtn.type = "button";
+        openTreeBtn.className = "btn-mini";
+        openTreeBtn.textContent = "Mở cây";
+        openTreeBtn.addEventListener("click", async () => {
+          const loaded = await window.TreeStorage.fetchTreeById(item.id);
+          if (!loaded || !loaded.tree) {
+            showToast("Không tải được cây thông này.");
+            return;
+          }
+          activeTree = loaded.tree;
+          serverVerifiedOwner = Boolean(loaded.isOwner);
+          openedGiftIds.clear();
+          window.TreeStorage.saveDraft(activeTree);
+          try {
+            const u = new URL(window.location.href);
+            u.hash = "";
+            u.search = "";
+            u.searchParams.set("t", item.id);
+            window.history.replaceState({}, "", u.toString());
+          } catch (_) {}
+          renderActiveTree();
+          modal?.classList.add("hidden");
+          showToast(`Đã mở "${item.owner}"!`);
+        });
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-mini";
+        copyBtn.textContent = "Sao chép link";
+        copyBtn.addEventListener("click", async () => {
+          const u = new URL(window.location.href);
+          u.hash = "";
+          u.search = "";
+          u.searchParams.set("t", item.id);
+          try {
+            await navigator.clipboard.writeText(u.toString());
+            showToast(`Đã sao chép link của "${item.owner}"!`);
+          } catch (_) {
+            showToast(u.toString());
+          }
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-mini danger";
+        delBtn.textContent = "Xóa";
+        delBtn.addEventListener("click", () => {
+          targetDeleteTree = item;
+          if (delTargetNameEl) delTargetNameEl.textContent = item.owner;
+          if (delInput) delInput.value = "";
+          if (delFeedback) delFeedback.textContent = "";
+          delModal?.classList.remove("hidden");
+          delInput?.focus();
+        });
+
+        actions.appendChild(openTreeBtn);
+        actions.appendChild(copyBtn);
+        actions.appendChild(delBtn);
+
+        li.appendChild(info);
+        li.appendChild(actions);
+        frag.appendChild(li);
+      });
+
+      listEl.appendChild(frag);
+    }
+
+    document.getElementById("menuMyTreesBtn")?.addEventListener("click", async () => {
+      document.getElementById("userDropdown")?.classList.add("hidden");
+      modal?.classList.remove("hidden");
+      await refreshMyTrees();
+    });
+
+    document.getElementById("createFromMyTreesBtn")?.addEventListener("click", () => {
+      modal?.classList.add("hidden");
+      document.getElementById("openCreateTreeBtn")?.click();
+    });
+
+    const closeMyTrees = () => modal?.classList.add("hidden");
+    document.getElementById("closeMyTreesBtn")?.addEventListener("click", closeMyTrees);
+    modal?.addEventListener("click", (e) => {
+      if (e.target === modal) closeMyTrees();
+    });
+
+    const closeDelModal = () => {
+      delModal?.classList.add("hidden");
+      targetDeleteTree = null;
+    };
+    document.getElementById("closeDeleteTreeBtn")?.addEventListener("click", closeDelModal);
+    document.getElementById("cancelDeleteTreeBtn")?.addEventListener("click", closeDelModal);
+    delModal?.addEventListener("click", (e) => {
+      if (e.target === delModal) closeDelModal();
+    });
+
+    document.getElementById("deleteTreeForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!targetDeleteTree) return;
+      const typed = (delInput?.value || "").trim();
+      const expected = (targetDeleteTree.owner || "").trim();
+
+      // Kiểm tra tên không phân biệt chữ hoa / chữ thường
+      if (!typed || typed.toLocaleLowerCase("vi") !== expected.toLocaleLowerCase("vi")) {
+        if (delFeedback) delFeedback.textContent = "Tên cây thông chưa khớp, vui lòng nhập lại (không phân biệt hoa/thường).";
+        return;
+      }
+
+      const deletedId = targetDeleteTree.id;
+      const deletedName = targetDeleteTree.owner;
+      const res = await window.TreeStorage.deleteServerTree(deletedId, typed);
+      if (res.error) {
+        if (delFeedback) delFeedback.textContent = res.error;
+        return;
+      }
+
+      closeDelModal();
+      showToast(`Đã xóa cây thông "${deletedName}"!`);
+
+      if (activeTree && activeTree.treeId === deletedId) {
+        activeTree = window.TreeStorage.getDefaultTree();
+        serverVerifiedOwner = false;
+        openedGiftIds.clear();
+        window.TreeStorage.saveDraft(activeTree);
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete("t");
+          u.hash = "";
+          window.history.replaceState({}, "", u.toString());
+        } catch (_) {}
+        renderActiveTree();
+      }
+
+      await refreshMyTrees();
+    });
+  }
+
+  // =========================================================================
+  // 8. ĐIỀU KHIỂN NHẠC (MẶC ĐỊNH BẬT), SFX & TUYẾT RƠI
   // =========================================================================
   function initAudioAndSnowControls() {
     const musicBtn = document.getElementById("toggleMusicBtn");
@@ -1641,7 +1858,7 @@
   }
 
   // =========================================================================
-  // 8. KHỞI CHẠY ỨNG DỤNG
+  // 9. KHỞI CHẠY ỨNG DỤNG
   // =========================================================================
   document.addEventListener("DOMContentLoaded", async () => {
     initStars();
@@ -1650,6 +1867,20 @@
     initCreateTreeModal();
     initGiftDesignerModal();
     initShareModal();
+    initMyTreesModal();
+
+    await window.AuthManager?.restoreSession();
+
+    // Khi trạng thái đăng nhập thay đổi, kiểm tra lại quyền chủ cây thông hiện tại
+    window.AuthManager?.onAuthChanged(async () => {
+      if (activeTree && activeTree.treeId && activeTree.treeId !== "tree_demo_default") {
+        const refreshed = await window.TreeStorage.fetchTreeById(activeTree.treeId);
+        if (refreshed) {
+          serverVerifiedOwner = Boolean(refreshed.isOwner);
+          renderActiveTree();
+        }
+      }
+    });
 
     const loadedFromUrl = await window.TreeStorage.loadTreeFromUrl();
     const savedDraft = window.TreeStorage.loadDraft();

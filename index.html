@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Dancing+Script:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/style.css?v=9" />
+  <link rel="stylesheet" href="css/style.css?v=10" />
 </head>
 <body>
   <!-- =====================================================================
@@ -63,6 +63,35 @@
         <span aria-hidden="true">❄️</span>
         <span class="ctrl-text">Tuyết: Bật</span>
       </button>
+
+      <!-- Nút Đăng nhập / Menu Tài khoản ở góc trên bên phải -->
+      <button type="button" id="openAuthBtn" class="btn-auth-pill">
+        <span aria-hidden="true">👤</span>
+        <span>Đăng nhập</span>
+      </button>
+
+      <div class="user-menu-wrap hidden" id="userMenuWrap">
+        <button type="button" id="userMenuTrigger" class="btn-user-pill" aria-expanded="false" aria-haspopup="menu">
+          <span class="user-avatar-badge" id="userAvatarBadge">🎄</span>
+          <span class="user-name-label" id="userDisplayNameLabel">Tài khoản</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+        <div class="user-dropdown glass-panel hidden" id="userDropdown" role="menu">
+          <div class="user-dropdown-header">
+            <strong id="dropdownUserName">Người dùng</strong>
+            <span id="dropdownUserEmail"></span>
+          </div>
+          <button type="button" class="user-menu-item" id="menuMyTreesBtn" role="menuitem">
+            🌲 Cây thông của tôi
+          </button>
+          <button type="button" class="user-menu-item" id="menuAccountSettingsBtn" role="menuitem">
+            ⚙️ Cài đặt tài khoản
+          </button>
+          <button type="button" class="user-menu-item danger" id="menuLogoutBtn" role="menuitem">
+            🚪 Đăng xuất
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -663,9 +692,238 @@
     </div>
   </div>
 
-  <script src="js/snow.js?v=9" defer></script>
-  <script src="js/audio.js?v=9" defer></script>
-  <script src="js/storage.js?v=9" defer></script>
-  <script src="js/app.js?v=9" defer></script>
+  <!-- =====================================================================
+       6. MODAL ĐĂNG NHẬP / ĐĂNG KÝ TÀI KHOẢN (FIREBASE: GOOGLE, FB, GITHUB, EMAIL)
+       ===================================================================== -->
+  <div id="authModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker" id="authModeKicker">Tài khoản Cây Thông Giáng Sinh</p>
+          <h2 id="authModalTitle">Đăng Nhập</h2>
+        </div>
+        <button type="button" id="closeAuthModalBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <div class="builder-scroll">
+        <p id="pendingTreeNotice" class="share-status-pill hidden">
+          🎄 Cây thông bạn vừa nhập đã được giữ lại — hãy đăng nhập để hoàn tất tạo cây ngay!
+        </p>
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab is-active" id="authTabLogin">Đăng nhập</button>
+          <button type="button" class="auth-tab" id="authTabRegister">Đăng ký Email</button>
+        </div>
+
+        <form id="emailAuthForm" class="gift-editor-form">
+          <div class="field hidden" id="authNameField">
+            <label for="authDisplayName">Tên hiển thị</label>
+            <input type="text" id="authDisplayName" maxlength="40" placeholder="Ví dụ: Minh Anh" />
+          </div>
+          <div class="field">
+            <label for="authEmail">Địa chỉ E-mail *</label>
+            <input type="email" id="authEmail" placeholder="name@example.com" required />
+          </div>
+          <div class="field">
+            <label for="authPassword">Mật khẩu *</label>
+            <input type="password" id="authPassword" minlength="6" placeholder="Tối thiểu 6 ký tự" required />
+          </div>
+
+          <div class="auth-extra-row">
+            <button type="button" id="openForgotPwBtn" class="btn-text">Quên mật khẩu?</button>
+          </div>
+
+          <button type="submit" id="emailAuthSubmitBtn" class="btn-festive-green">
+            Đăng nhập bằng E-mail
+          </button>
+        </form>
+
+        <div class="auth-divider"><span>Hoặc tiếp tục với</span></div>
+
+        <div class="oauth-grid">
+          <button type="button" class="oauth-btn google" id="oauthGoogleBtn">
+            <span aria-hidden="true">G</span>
+            <span>Google</span>
+          </button>
+          <button type="button" class="oauth-btn facebook" id="oauthFacebookBtn">
+            <span aria-hidden="true">f</span>
+            <span>Facebook</span>
+          </button>
+          <button type="button" class="oauth-btn github" id="oauthGithubBtn">
+            <span aria-hidden="true">⌘</span>
+            <span>GitHub</span>
+          </button>
+        </div>
+
+        <p class="field-note" id="authFeedback"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       7. MODAL QUÊN MẬT KHẨU (GỬI LINK ĐẶT LẠI MẬT KHẨU QUA FIREBASE)
+       ===================================================================== -->
+  <div id="forgotPasswordModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="forgotPwTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Khôi phục tài khoản qua Firebase</p>
+          <h2 id="forgotPwTitle">Quên Mật Khẩu</h2>
+        </div>
+        <button type="button" id="closeForgotPwBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <div class="builder-scroll">
+        <form id="forgotRequestForm" class="gift-editor-form">
+          <p class="empty-note">
+            Nhập E-mail tài khoản bạn đã đăng ký. Firebase sẽ gửi trực tiếp đường link đặt lại mật khẩu miễn phí về hộp thư của bạn.
+          </p>
+          <div class="field">
+            <label for="forgotEmail">Địa chỉ E-mail tài khoản *</label>
+            <input type="email" id="forgotEmail" placeholder="name@example.com" required />
+          </div>
+          <button type="submit" id="sendResetEmailBtn" class="btn-festive-red">
+            📧 Gửi link đặt lại mật khẩu
+          </button>
+        </form>
+
+        <p class="field-note" id="forgotFeedback"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       8. POP-UP NHẬP E-MAIL DỰ PHÒNG KHI TẠO TÀI KHOẢN (CÓ THỂ BỎ QUA)
+       ===================================================================== -->
+  <div id="backupEmailModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Bảo mật & Khôi phục tài khoản</p>
+          <h2 id="backupModalTitle">Thêm E-mail Dự Phòng</h2>
+        </div>
+        <button type="button" id="closeBackupModalBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <form id="backupEmailPromptForm" class="builder-scroll">
+        <section class="builder-section">
+          <p class="empty-note">
+            E-mail dự phòng giúp bạn nhận mã OTP qua Resend khi quên mật khẩu. Bạn có thể bỏ qua bước này và bổ sung sau trong Cài đặt tài khoản.
+          </p>
+          <div class="field">
+            <label for="promptBackupEmailInput">Địa chỉ E-mail dự phòng</label>
+            <input type="email" id="promptBackupEmailInput" placeholder="backup-email@example.com" />
+          </div>
+          <p class="field-note" id="backupPromptFeedback"></p>
+        </section>
+
+        <div class="modal-footer-actions">
+          <button type="button" id="skipBackupEmailBtn" class="btn-ghost">Bỏ qua</button>
+          <button type="submit" class="btn-festive-green">💾 Lưu E-mail dự phòng</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       9. MODAL CÀI ĐẶT TÀI KHOẢN (CẬP NHẬT / BỔ SUNG E-MAIL DỰ PHÒNG)
+       ===================================================================== -->
+  <div id="accountSettingsModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountSettingsTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Hồ sơ của bạn</p>
+          <h2 id="accountSettingsTitle">Cài Đặt Tài Khoản</h2>
+        </div>
+        <button type="button" id="closeAccountSettingsBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <form id="accountSettingsForm" class="builder-scroll">
+        <section class="builder-section">
+          <div class="account-info-row">
+            <span>Tên hiển thị:</span>
+            <strong id="settingsDisplayName">-</strong>
+          </div>
+          <div class="account-info-row">
+            <span>E-mail chính / Phương thức:</span>
+            <strong id="settingsPrimaryEmail">-</strong>
+          </div>
+          <div class="field">
+            <label for="settingsBackupEmail">E-mail dự phòng (dùng nhận OTP quên mật khẩu)</label>
+            <input type="email" id="settingsBackupEmail" placeholder="Chưa có — nhập e-mail dự phòng của bạn" />
+          </div>
+          <p class="field-note" id="settingsFeedback"></p>
+        </section>
+
+        <div class="modal-footer-actions">
+          <button type="button" id="cancelSettingsBtn" class="btn-ghost">Đóng</button>
+          <button type="submit" class="btn-festive-green">💾 Cập nhật E-mail dự phòng</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       10. MODAL DANH SÁCH CÂY THÔNG ĐÃ TẠO + XÁC NHẬN XÓA BẰNG TÊN CÂY
+       ===================================================================== -->
+  <div id="myTreesModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="myTreesTitle">
+    <div class="builder-dialog glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Quản lý theo tài khoản</p>
+          <h2 id="myTreesTitle">Cây Thông Bạn Đã Tạo</h2>
+        </div>
+        <button type="button" id="closeMyTreesBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <div class="builder-scroll">
+        <section class="builder-section">
+          <div class="builder-section-row">
+            <h3>Danh sách cây thông (<span id="myTreesCount">0</span>)</h3>
+            <button type="button" id="createFromMyTreesBtn" class="btn-festive-green btn-compact">+ Tạo cây mới</button>
+          </div>
+          <ul id="myTreesList" class="builder-gift-list"></ul>
+          <p id="myTreesEmpty" class="empty-note hidden">Bạn chưa tạo cây thông nào. Hãy bấm "+ Tạo cây mới" để bắt đầu nhé!</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="deleteTreeModal" class="builder-modal hidden" role="dialog" aria-modal="true" aria-labelledby="deleteTreeTitle">
+    <div class="builder-dialog builder-dialog-sm glass-panel">
+      <div class="builder-head">
+        <div>
+          <p class="builder-kicker">Xác nhận xóa vĩnh viễn</p>
+          <h2 id="deleteTreeTitle">Xóa Cây Thông</h2>
+        </div>
+        <button type="button" id="closeDeleteTreeBtn" class="icon-close-btn" aria-label="Đóng">&times;</button>
+      </div>
+
+      <form id="deleteTreeForm" class="builder-scroll">
+        <section class="builder-section">
+          <p class="empty-note">
+            Để xóa cây thông <strong id="deleteTargetTreeName" class="accent-gold"></strong> và toàn bộ hộp quà bên trong, vui lòng nhập lại tên cây thông bên dưới (không phân biệt chữ hoa/thường):
+          </p>
+          <div class="field">
+            <label for="deleteConfirmInput">Nhập tên cây thông để xác nhận *</label>
+            <input type="text" id="deleteConfirmInput" placeholder="Nhập đúng tên cây thông..." required />
+          </div>
+          <p class="field-note" id="deleteTreeFeedback"></p>
+        </section>
+
+        <div class="modal-footer-actions">
+          <button type="button" id="cancelDeleteTreeBtn" class="btn-ghost">Hủy</button>
+          <button type="submit" id="confirmDeleteTreeBtn" class="btn-festive-red">🗑️ Xóa cây thông</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/config.js?v=10" defer></script>
+  <script src="js/snow.js?v=10" defer></script>
+  <script src="js/audio.js?v=10" defer></script>
+  <script src="js/auth.js?v=11" defer></script>
+  <script src="js/storage.js?v=10" defer></script>
+  <script src="js/app.js?v=10" defer></script>
 </body>
 </html>
