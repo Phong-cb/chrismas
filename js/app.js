@@ -635,8 +635,8 @@
         if (musicStatus) {
           musicStatus.textContent = `Đã tải lên file nhạc "${file.name}" (${Math.round(file.size / 1024)} KB).`;
         }
-      } catch (_) {
-        if (musicStatus) musicStatus.textContent = "Không thể tải file nhạc này.";
+      } catch (err) {
+        if (musicStatus) musicStatus.textContent = err?.message || "Không thể tải file nhạc này.";
       }
     });
 
@@ -662,6 +662,11 @@
 
       const created = await window.TreeStorage.createServerTree(newTreeDraft);
       confirmBtn.disabled = false;
+
+      if (created && created.error) {
+        showToast(created.error);
+        return;
+      }
 
       if (created && created.authRequired) {
         pendingTreeCreation = treeDraft;
@@ -1396,7 +1401,9 @@
         try {
           const uploadedUrl = await window.TreeStorage.uploadMediaFile(file, "image");
           addPhotoSrc(uploadedUrl);
-        } catch (_) {}
+        } catch (err) {
+          if (imgStatus) imgStatus.textContent = err?.message || "Không thể tải ảnh này.";
+        }
       }
       imgFileInput.value = "";
     });
@@ -1415,8 +1422,8 @@
         draftVideo = await window.TreeStorage.uploadMediaFile(file, "video");
         vidUrlInput.value = "";
         vidStatus.textContent = `Đã tải lên video "${file.name}" (${Math.round(file.size / 1024)} KB).`;
-      } catch (_) {
-        vidStatus.textContent = "Không thể tải file video này.";
+      } catch (err) {
+        vidStatus.textContent = err?.message || "Không thể tải file video này.";
       }
     });
 
@@ -1461,8 +1468,8 @@
         syncDraftAudioPreview(draftAudio);
         audStatus.textContent = `Đã tải lên file nhạc "${file.name}" (${Math.round(file.size / 1024)} KB).`;
         syncStep1Meta();
-      } catch (_) {
-        audStatus.textContent = "Không thể tải file âm thanh này.";
+      } catch (err) {
+        audStatus.textContent = err?.message || "Không thể tải file âm thanh này.";
       }
     });
 

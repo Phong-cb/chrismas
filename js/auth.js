@@ -1,26 +1,68 @@
 /**
  * =========================================================================
  * HỆ THỐNG ĐĂNG NHẬP FIREBASE (GOOGLE, FACEBOOK, GITHUB, EMAIL)
- * + E-MAIL DỰ PHÒNG + QUÊN MẬT KHẨU GỬI OTP QUA RESEND
+ * + HỒ SƠ CLOUD FIRESTORE (VERCEL/STATIC) HOẶC SERVER.PY (LOCAL)
+ * + KHÔI PHỤC MẬT KHẨU QUA FIREBASE sendPasswordResetEmail
  * =========================================================================
  */
 (function () {
   "use strict";
 
   const LOCAL_TOKEN_KEY = "xmas_auth_token_v1";
+  const FB_PROFILE_PREFIX = "xmas_fb_profile_v1_";
 
   let currentUser = null;
   let currentToken = "";
   let firebaseAuth = null;
+  let firebaseDb = null;
   let firebaseInitialized = false;
+  let localServerProbePromise = null;
   let authListeners = [];
   let pendingSuccessCallback = null;
   let authMode = "login"; // "login" | "register"
-  let activeForgotEmail = "";
 
   function isFirebaseConfigured() {
     const cfg = window.APP_FIREBASE_CONFIG || {};
     return Boolean(cfg.apiKey && cfg.apiKey.trim());
+  }
+
+  function isHttpOrigin() {
+    return window.location.protocol === "http:" || window.location.protocol === "https:";
+  }
+
+  async function readJsonSafe(res) {
+    const text = await res.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error(`Máy chủ không phản hồi JSON (HTTP ${res.status}).`);
+      }
+      throw new Error("Dữ liệu phản hồi từ máy chủ không hợp lệ.");
+    }
+  }
+
+  async function hasLocalServer() {
+    if (!isHttpOrigin()) return false;
+    if (localServerProbePromise) return localServerProbePromise;
+
+    localServerProbePromise = (async () => {
+      try {
+        const res = await fetch("/api/server-info", { cache: "no-store" });
+        const contentType = res.headers.get("content-type") || "";
+        if (!res.ok || !contentType.includes("application/json")) {
+          return false;
+        }
+        const data = await res.json();
+        return Boolean(data && data.ok === true);
+      } catch (_) {
+        return false;
+      }
+    })();
+
+    return localServerProbePromise;
   }
 
   function loadExternalScript(src) {
@@ -40,17 +82,56 @@
 
   async function ensureFirebaseReady() {
     if (!isFirebaseConfigured()) return false;
-    if (firebaseInitialized && firebaseAuth) return true;
+    if (firebaseInitialized && firebaseAuth && firebaseDb) return true;
 
     await loadExternalScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
     await loadExternalScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js");
+    await loadExternalScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js");
 
     if (!window.firebase.apps.length) {
       window.firebase.initializeApp(window.APP_FIREBASE_CONFIG);
     }
     firebaseAuth = window.firebase.auth();
+    firebaseDb = window.firebase.firestore();
     firebaseInitialized = true;
     return true;
+  }
+
+  function formatAuthError(err) {
+    const code = err?.code || "";
+    const map = {
+      "auth/unauthorized-domain":
+        "Tên miền này chưa được cấp phép trong Firebase Console -> Authentication -> Settings -> Authorized domains.",
+      "auth/popup-closed-by-user": "Bạn đã đóng cửa sổ đăng nhập trước khi hoàn tất.",
+      "auth/cancelled-popup-request": "Yêu cầu đăng nhập trước đó đã bị hủy, hãy thử lại.",
+      "auth/popup-blocked": "Trình duyệt đang chặn cửa sổ pop-up. Hãy cho phép pop-up cho trang này rồi thử lại.",
+      "auth/account-exists-with-different-credential":
+        "E-mail này đã được đăng ký bằng phương thức đăng nhập khác. Hãy dùng đúng phương thức ban đầu.",
+      "auth/invalid-credential": "E-mail hoặc mật khẩu chưa chính xác.",
+      "auth/wrong-password": "Mật khẩu chưa chính xác.",
+      "auth/user-not-found": "Không tìm thấy tài khoản với địa chỉ E-mail này.",
+      "auth/email-already-in-use": "Địa chỉ E-mail này đã được đăng ký trước đó.",
+      "auth/weak-password": "Mật khẩu cần tối thiểu 6 ký tự.",
+      "auth/invalid-email": "Địa chỉ E-mail không đúng định dạng.",
+      "auth/operation-not-allowed":
+        "Phương thức đăng nhập này chưa được bật trong Firebase Console -> Authentication -> Sign-in method."
+    };
+    return map[code] || err?.message || "Đăng nhập thất bại.";
+  }
+
+  function loadLocalProfile(uid) {
+    try {
+      const raw = window.localStorage.getItem(`${FB_PROFILE_PREFIX}${uid}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveLocalProfile(uid, profile) {
+    try {
+      window.localStorage.setItem(`${FB_PROFILE_PREFIX}${uid}`, JSON.stringify(profile));
+    } catch (_) {}
   }
 
   function notifyAuthChange() {
@@ -114,18 +195,108 @@
     }
   }
 
-  async function syncFirebaseUserWithServer(fbUser) {
+  async function syncFirebaseUser(fbUser) {
     const idToken = await fbUser.getIdToken();
-    const res = await fetch("/api/auth/session", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        "Content-Type": "application/json"
+
+    // 1. Nếu đang chạy kèm python server.py ở local -> đồng bộ vào SQLite local
+    if (await hasLocalServer()) {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          "Content-Type": "application/json"
+        }
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok) throw new Error(data.error || "Không đồng bộ được tài khoản.");
+      return { user: data.user, token: idToken, needsBackupPrompt: Boolean(data.needsBackupPrompt) };
+    }
+
+    // 2. Chế độ Web Cloud (Vercel / hosting tĩnh) -> dùng Firestore + localStorage dự phòng
+    const provider = fbUser.providerData?.[0]?.providerId || "password";
+    const fallbackName = fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Người dùng");
+    const cachedProfile = loadLocalProfile(fbUser.uid) || {};
+    let profile = {
+      uid: fbUser.uid,
+      displayName: fallbackName,
+      primaryEmail: fbUser.email || "",
+      provider,
+      backupEmail: cachedProfile.backupEmail || "",
+      backupPrompted: Boolean(cachedProfile.backupPrompted)
+    };
+    let isFirstLogin = !cachedProfile.uid;
+
+    try {
+      const userRef = firebaseDb.collection("users").doc(fbUser.uid);
+      const snap = await userRef.get();
+      if (snap.exists) {
+        const d = snap.data() || {};
+        profile = {
+          uid: fbUser.uid,
+          displayName: fbUser.displayName || d.displayName || fallbackName,
+          primaryEmail: fbUser.email || d.primaryEmail || "",
+          provider,
+          backupEmail: d.backupEmail || profile.backupEmail || "",
+          backupPrompted: Boolean(d.backupPrompted || profile.backupPrompted)
+        };
+        isFirstLogin = false;
+      } else {
+        await userRef.set({
+          ...profile,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
+        isFirstLogin = true;
       }
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Không đồng bộ được tài khoản.");
-    return { user: data.user, token: idToken, needsBackupPrompt: Boolean(data.needsBackupPrompt) };
+    } catch (_) {
+      // Nếu Firestore chưa tạo hoặc rules chưa mở, vẫn cho đăng nhập bình thường bằng hồ sơ cục bộ
+    }
+
+    saveLocalProfile(fbUser.uid, profile);
+    const needsBackupPrompt = (isFirstLogin || !profile.backupPrompted) && !profile.backupEmail;
+    return { user: profile, token: idToken, needsBackupPrompt };
+  }
+
+  async function saveBackupEmailChoice(backupEmail, skip) {
+    if (!currentUser) return null;
+
+    if (await hasLocalServer()) {
+      const res = await apiFetch("/api/account/backup-email", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backupEmail, skip })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok) throw new Error(data.error || "Không lưu được e-mail dự phòng.");
+      return data.user;
+    }
+
+    const updated = {
+      ...currentUser,
+      backupEmail: skip ? "" : backupEmail,
+      backupPrompted: true,
+      updatedAt: Date.now()
+    };
+    saveLocalProfile(currentUser.uid, updated);
+
+    if (firebaseDb) {
+      try {
+        await firebaseDb.collection("users").doc(currentUser.uid).set(
+          {
+            uid: currentUser.uid,
+            displayName: updated.displayName || "",
+            primaryEmail: updated.primaryEmail || "",
+            provider: updated.provider || "password",
+            backupEmail: updated.backupEmail,
+            backupPrompted: true,
+            updatedAt: updated.updatedAt
+          },
+          { merge: true }
+        );
+      } catch (_) {}
+    }
+
+    return updated;
   }
 
   function openAuthModal(options = {}) {
@@ -208,29 +379,35 @@
         else provider = new window.firebase.auth.GithubAuthProvider();
 
         const cred = await firebaseAuth.signInWithPopup(provider);
-        const synced = await syncFirebaseUserWithServer(cred.user);
+        const synced = await syncFirebaseUser(cred.user);
         await handlePostAuthSuccess(synced.user, synced.token, synced.needsBackupPrompt);
         return;
       }
 
-      // Chế độ xem trước khi Firebase API Key đang để trống
+      if (!(await hasLocalServer())) {
+        throw new Error("Thiếu cấu hình Firebase trong js/config.js.");
+      }
+
+      // Chế độ xem trước local khi Firebase API Key đang để trống
       const res = await fetch("/api/auth/login-local", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: providerName })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok) throw new Error(data.error || "Đăng nhập thất bại.");
       await handlePostAuthSuccess(data.user, data.token, Boolean(data.needsBackupPrompt));
     } catch (err) {
-      if (feedback) feedback.textContent = err?.message || "Đăng nhập thất bại.";
+      if (feedback) feedback.textContent = formatAuthError(err);
     }
   }
 
   async function logout() {
-    try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
-    } catch (_) {}
+    if (await hasLocalServer()) {
+      try {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+      } catch (_) {}
+    }
 
     if (firebaseAuth) {
       try {
@@ -247,7 +424,7 @@
   }
 
   async function restoreSession() {
-    // 1. Thử khôi phục từ Firebase Auth nếu đã điền API Key
+    // 1. Khôi phục từ Firebase Auth nếu đã điền API Key
     if (isFirebaseConfigured()) {
       try {
         await ensureFirebaseReady();
@@ -258,7 +435,7 @@
           });
         });
         if (fbUser) {
-          const synced = await syncFirebaseUserWithServer(fbUser);
+          const synced = await syncFirebaseUser(fbUser);
           currentUser = synced.user;
           currentToken = synced.token;
           notifyAuthChange();
@@ -267,18 +444,18 @@
       } catch (_) {}
     }
 
-    // 2. Thử khôi phục phiên cục bộ
+    // 2. Thử khôi phục phiên cục bộ khi chạy server.py
     let savedToken = "";
     try {
       savedToken = window.localStorage.getItem(LOCAL_TOKEN_KEY) || "";
     } catch (_) {}
 
-    if (savedToken) {
+    if (savedToken && (await hasLocalServer())) {
       currentToken = savedToken;
       try {
         const res = await apiFetch("/api/auth/me");
         if (res.ok) {
-          const data = await res.json();
+          const data = await readJsonSafe(res);
           currentUser = data.user;
           notifyAuthChange();
           return;
@@ -356,9 +533,13 @@
           } else {
             cred = await firebaseAuth.signInWithEmailAndPassword(email, password);
           }
-          const synced = await syncFirebaseUserWithServer(cred.user);
+          const synced = await syncFirebaseUser(cred.user);
           await handlePostAuthSuccess(synced.user, synced.token, synced.needsBackupPrompt);
           return;
+        }
+
+        if (!(await hasLocalServer())) {
+          throw new Error("Thiếu cấu hình Firebase trong js/config.js.");
         }
 
         const endpoint = authMode === "register" ? "/api/auth/register-local" : "/api/auth/login-local";
@@ -367,11 +548,11 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, password, displayName, provider: "password" })
         });
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!res.ok) throw new Error(data.error || "Xác thực thất bại.");
         await handlePostAuthSuccess(data.user, data.token, Boolean(data.needsBackupPrompt));
       } catch (err) {
-        if (feedback) feedback.textContent = err?.message || "Đăng nhập / đăng ký thất bại.";
+        if (feedback) feedback.textContent = formatAuthError(err);
       }
     });
 
@@ -386,14 +567,9 @@
 
     document.getElementById("skipBackupEmailBtn")?.addEventListener("click", async () => {
       try {
-        const res = await apiFetch("/api/account/backup-email", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ skip: true })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          currentUser = data.user;
+        const updated = await saveBackupEmailChoice("", true);
+        if (updated) {
+          currentUser = updated;
           notifyAuthChange();
         }
       } catch (_) {}
@@ -409,20 +585,17 @@
         return;
       }
 
-      const res = await apiFetch("/api/account/backup-email", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ backupEmail, skip: false })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (feedback) feedback.textContent = data.error || "Không lưu được email dự phòng.";
-        return;
+      try {
+        const updated = await saveBackupEmailChoice(backupEmail, false);
+        if (updated) {
+          currentUser = updated;
+          notifyAuthChange();
+        }
+        closeBackupModal();
+        window.showAppToast?.("Đã lưu E-mail dự phòng thành công!");
+      } catch (err) {
+        if (feedback) feedback.textContent = err?.message || "Không lưu được email dự phòng.";
       }
-      currentUser = data.user;
-      notifyAuthChange();
-      closeBackupModal();
-      window.showAppToast?.("Đã lưu E-mail dự phòng thành công!");
     });
 
     // Cài đặt tài khoản (cập nhật email dự phòng)
@@ -439,20 +612,17 @@
         return;
       }
 
-      const res = await apiFetch("/api/account/backup-email", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ backupEmail, skip: false })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (feedback) feedback.textContent = data.error || "Không thể cập nhật.";
-        return;
+      try {
+        const updated = await saveBackupEmailChoice(backupEmail, false);
+        if (updated) {
+          currentUser = updated;
+          notifyAuthChange();
+        }
+        if (feedback) feedback.textContent = "Đã cập nhật E-mail dự phòng!";
+        window.showAppToast?.("Đã cập nhật E-mail dự phòng!");
+      } catch (err) {
+        if (feedback) feedback.textContent = err?.message || "Không thể cập nhật.";
       }
-      currentUser = data.user;
-      notifyAuthChange();
-      if (feedback) feedback.textContent = "Đã cập nhật E-mail dự phòng!";
-      window.showAppToast?.("Đã cập nhật E-mail dự phòng!");
     });
 
     // Quên mật khẩu qua Firebase sendPasswordResetEmail
@@ -484,7 +654,7 @@
         }
       } catch (err) {
         if (feedback) {
-          feedback.textContent = err?.message || "Không gửi được email đặt lại mật khẩu.";
+          feedback.textContent = formatAuthError(err);
         }
       }
     });
@@ -493,6 +663,15 @@
   document.addEventListener("DOMContentLoaded", () => {
     bindUiEvents();
   });
+
+  window.AppFirebase = {
+    isConfigured: isFirebaseConfigured,
+    hasLocalServer,
+    ensureReady: ensureFirebaseReady,
+    getAuth: () => firebaseAuth,
+    getDb: () => firebaseDb,
+    readJsonSafe
+  };
 
   window.AuthManager = {
     restoreSession,
